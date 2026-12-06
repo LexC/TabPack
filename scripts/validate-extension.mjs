@@ -58,21 +58,23 @@ const requiredPackageScripts = [
   "build:chrome"
 ];
 
+// Chrome Web Store rules: screenshots are exactly 1280x800 (or 640x400), promo
+// tiles 440x280 and 1400x560, and every image is a 24-bit PNG without alpha.
 const requiredStoreImages = [
   {
     relativePath: "docs/store/screenshots/popup-summary.png",
-    width: 360,
-    height: 280
+    width: 1280,
+    height: 800
   },
   {
     relativePath: "docs/store/screenshots/export-preview.png",
     width: 1280,
-    height: 900
+    height: 800
   },
   {
     relativePath: "docs/store/screenshots/csv-report-preview.png",
     width: 1280,
-    height: 900
+    height: 800
   },
   {
     relativePath: "docs/store/promo-images/promo-440x280.png",
@@ -539,6 +541,13 @@ function validateStoreImages(errors) {
     const height = data.readUInt32BE(20);
     if (width !== image.width || height !== image.height) {
       errors.push(`Store image has unexpected dimensions: ${image.relativePath} is ${width}x${height}, expected ${image.width}x${image.height}.`);
+    }
+
+    // IHDR bit depth 8 with colour type 2 is 24-bit RGB; the store rejects alpha.
+    const bitDepth = data.readUInt8(24);
+    const colorType = data.readUInt8(25);
+    if (bitDepth !== 8 || colorType !== 2) {
+      errors.push(`Store image must be a 24-bit PNG without alpha: ${image.relativePath} has bit depth ${bitDepth}, colour type ${colorType}.`);
     }
   }
 }

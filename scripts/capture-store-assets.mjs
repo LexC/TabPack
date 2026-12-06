@@ -12,6 +12,11 @@ const extensionPath = path.join(repoRoot, "extension");
 const screenshotsDir = path.join(repoRoot, "docs", "store", "screenshots");
 const promoDir = path.join(repoRoot, "docs", "store", "promo-images");
 const iconDataUrl = makePngDataUrl(path.join(extensionPath, "assets", "icons", "icon128.png"));
+// The Chrome Web Store accepts screenshots of exactly 1280x800 (or 640x400).
+const SCREENSHOT_WIDTH = 1280;
+const SCREENSHOT_HEIGHT = 800;
+// The popup is drawn at twice its size, then shown on a full-size canvas.
+const POPUP_ZOOM = 2;
 
 mkdirSync(screenshotsDir, { recursive: true });
 mkdirSync(promoDir, { recursive: true });
@@ -24,8 +29,8 @@ try {
     channel: "chromium",
     headless: true,
     viewport: {
-      width: 1280,
-      height: 900
+      width: SCREENSHOT_WIDTH,
+      height: SCREENSHOT_HEIGHT
     },
     args: [
       `--disable-extensions-except=${extensionPath}`,
@@ -178,22 +183,40 @@ async function closeNonFixturePages(context, baseUrl) {
   }
 }
 
+/**
+ * The popup is only 360x280, smaller than any screenshot size the store
+ * accepts. Render it at POPUP_ZOOM so it stays sharp, then place it on a
+ * 1280x800 canvas in the Lex brand with a short caption.
+ */
 async function capturePopupScreenshot(context, extensionId) {
   const popupPage = await context.newPage();
-  await popupPage.setViewportSize({ width: 360, height: 280 });
+  await popupPage.setViewportSize({ width: 360 * POPUP_ZOOM, height: 280 * POPUP_ZOOM });
   await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`);
   await popupPage.waitForFunction(() => {
     return document.getElementById("eligibleCount")?.textContent !== "-";
   });
-  await popupPage.screenshot({
-    path: path.join(screenshotsDir, "popup-summary.png"),
-    fullPage: true
-  });
+  await popupPage.evaluate((zoom) => {
+    document.documentElement.style.zoom = String(zoom);
+  }, POPUP_ZOOM);
+  // Shrink the viewport so the full-page shot is only as tall as the content.
+  await popupPage.setViewportSize({ width: 360 * POPUP_ZOOM, height: 100 });
+  const popupImage = await popupPage.screenshot({ fullPage: true });
   await popupPage.close();
+
+  const canvasPage = await context.newPage();
+  await canvasPage.setViewportSize({ width: SCREENSHOT_WIDTH, height: SCREENSHOT_HEIGHT });
+  await canvasPage.setContent(makePopupCanvasHtml(`data:image/png;base64,${popupImage.toString("base64")}`), {
+    waitUntil: "load"
+  });
+  await canvasPage.screenshot({
+    path: path.join(screenshotsDir, "popup-summary.png"),
+    clip: { x: 0, y: 0, width: SCREENSHOT_WIDTH, height: SCREENSHOT_HEIGHT }
+  });
+  await canvasPage.close();
 }
 
 async function captureExportPreviewScreenshot(exportPage) {
-  await exportPage.setViewportSize({ width: 1280, height: 900 });
+  await exportPage.setViewportSize({ width: SCREENSHOT_WIDTH, height: SCREENSHOT_HEIGHT });
   await exportPage.waitForFunction(() => {
     const scanButton = /** @type {HTMLButtonElement | null} */ (document.getElementById("scanButton"));
     return scanButton && !scanButton.disabled;
@@ -217,6 +240,8 @@ async function captureCsvReportScreenshot(exportPage) {
   // CSV page index mode turns the report CSV on by itself.
   await exportPage.getByLabel("CSV page index").check();
   await exportPage.locator(".preview-destination", { hasText: "tab-groups.csv" }).waitFor();
+  // Checking the radio scrolls it into view; show the page from the top.
+  await exportPage.evaluate(() => window.scrollTo(0, 0));
   // Let the theme colour transitions finish before the screenshot.
   await exportPage.waitForTimeout(500);
   await exportPage.screenshot({
@@ -412,6 +437,69 @@ function makePromoHtml(width, height) {
               <span>TabPack/Research/3.html</span>
             </div>
           </section>
+        </main>
+      </body>
+    </html>`;
+}
+
+/** Navy 1280x800 canvas with a caption on the left and the popup on the right. */
+function makePopupCanvasHtml(popupDataUrl) {
+  return `<!doctype html>
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <style>
+          * { box-sizing: border-box; }
+          body {
+            background: #001722;
+            color: #f6f8f9;
+            font-family: Inter, "Segoe UI", Arial, sans-serif;
+            margin: 0;
+          }
+          main {
+            align-items: center;
+            block-size: ${SCREENSHOT_HEIGHT}px;
+            display: grid;
+            gap: 56px;
+            grid-template-columns: minmax(0, 1fr) auto;
+            inline-size: ${SCREENSHOT_WIDTH}px;
+            overflow: hidden;
+            padding: 72px;
+          }
+          h1 {
+            font-size: 52px;
+            font-weight: 800;
+            letter-spacing: -0.04em;
+            line-height: 1.05;
+            margin: 0 0 20px;
+          }
+          h1 em {
+            color: #00edf2;
+            font-style: normal;
+          }
+          p {
+            color: #d4e4eb;
+            font-size: 22px;
+            line-height: 1.4;
+            margin: 0;
+          }
+          img {
+            border: 1px solid #426d80;
+            border-radius: 14px;
+            box-shadow: 0 24px 60px #00000080;
+            display: block;
+            max-block-size: 640px;
+            max-inline-size: 640px;
+          }
+        </style>
+      </head>
+      <body>
+        <main>
+          <section>
+            <h1>See what TabPack <em>will save</em></h1>
+            <p>The popup counts the grouped tabs in this window and says which ones will be skipped, before you open the export page.</p>
+          </section>
+          <img src="${popupDataUrl}" alt="">
         </main>
       </body>
     </html>`;
