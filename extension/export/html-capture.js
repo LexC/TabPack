@@ -18,22 +18,25 @@
   function createHtmlCapture(context) {
     const { state } = context;
     const {
-      MAX_ASSET_FILE_NAME_LENGTH,
       HTML_PAGE_MODE,
       HTML_LOCAL_ASSET_PATHS_MODE,
       HTML_RELEVANT_ASSETS_MODE,
       HTML_ALL_ASSETS_MODE,
       HTML_ASSET_NONE,
       HTML_ASSET_RELEVANT,
-      HTML_ASSET_ALL,
-      RUN_SERIALIZER_IN_TAB_MESSAGE
+      HTML_ASSET_ALL
     } = context.constants;
     const {
       executeScript,
-      executeLegacyTabScript,
-      sendRuntimeMessage,
       saveAsMHTML
     } = context.browserApi;
+    const {
+      sanitizeAssetFileName,
+      trimAssetFileName,
+      uniquifyAssetFileName,
+      getAssetFetchPolicy
+    } = context.ExportHelpers;
+    const assetLimits = getAssetLimits(context.constants);
     const getErrorMessage = context.getErrorMessage;
     const throwIfExportStopped = context.throwIfExportStopped;
     const isExportStopError = context.isExportStopError;
@@ -41,18 +44,6 @@
     /** @param {string} message @param {TabPackLogLevel=} level */
     function logMessage(message, level = "info") {
       context.renderer.logMessage(message, level);
-    }
-
-    function splitFileName(fileName) {
-      const dotIndex = fileName.lastIndexOf(".");
-      if (dotIndex <= 0) {
-        return { baseName: fileName, extension: "" };
-      }
-      return { baseName: fileName.slice(0, dotIndex), extension: fileName.slice(dotIndex) };
-    }
-
-    function isReservedAssetFileName(fileName) {
-      return /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i.test(fileName);
     }
 
     /**
@@ -65,25 +56,118 @@
       const fetchAssetMode = getHtmlFetchAssetMode(mode);
       const capturedPage = await captureCompleteHtmlSnapshot(file.tabId, assetFolderName, serializerAssetMode);
       throwIfExportStopped();
-      const context = createAssetContext(assetFolderName, fetchAssetMode);
+      // The serializer's location.href: the page's real URL after redirects.
+      const context = createAssetContext(assetFolderName, fetchAssetMode, capturedPage.url || file.url);
 
       if (shouldDownloadHtmlAssets(mode)) {
+        reserveSerializerAssetNames(capturedPage.resources, context);
+        /*
+         * Stylesheets are processed one at a time, in this chain, so the
+         * ancestry rule in ensureAsset keeps preventing deadlocks. Leaf assets
+         * are only started here; they download through the page's pool while
+         * the walk goes on, and are awaited together at the end.
+         */
+        const pending = [];
         for (const resource of capturedPage.resources) {
           throwIfExportStopped();
-          await ensureAsset(resource.url, resource.fileName, resource.kind, context);
+          const assetPromise = ensureAsset(resource.url, resource.fileName, resource.kind, context);
+          if (isStylesheetAsset(resource.kind, resource.url)) {
+            await assetPromise;
+          } else {
+            pending.push(markHandled(assetPromise));
+          }
         }
+        await Promise.all(pending);
       }
 
       throwIfExportStopped();
-      const htmlWithMetadata = addExportMetadataComment(capturedPage.html, group, file, context.failures.length, mode);
+      const html = restoreSkippedPageReferences(capturedPage.html, context);
+      const htmlWithMetadata = addExportMetadataComment(html, group, file, context.failures.length, mode);
 
       return {
         htmlBlob: new Blob([htmlWithMetadata], {
           type: "text/html;charset=utf-8"
         }),
-        assets: context.assets,
+        // Reservation order, not download-finish order, so output is stable.
+        assets: context.assets
+          .sort((a, b) => a.order - b.order)
+          .map(({ url, fileName, blob }) => ({ url, fileName, blob })),
         failures: context.failures
       };
+    }
+
+    /**
+     * Mark a promise as handled so a rejection nobody awaits yet (for example
+     * after Stop) is never reported as unhandled; the original promise is
+     * returned and still rejects for whoever awaits it.
+     * @template T
+     * @param {Promise<T>} promise
+     */
+    function markHandled(promise) {
+      promise.catch(() => {});
+      return promise;
+    }
+
+    /**
+     * Run at most `limit` tasks at once. Once Stop is requested, queued tasks
+     * reject with the export's AbortError without starting.
+     * @param {number} limit
+     */
+    function createConcurrencyPool(limit) {
+      let active = 0;
+      /** @type {Array<{ task: () => Promise<any>, resolve: (value: any) => void, reject: (reason: any) => void }>} */
+      const queue = [];
+
+      function next() {
+        while (active < limit && queue.length > 0) {
+          const job = queue.shift();
+          try {
+            throwIfExportStopped();
+          } catch (error) {
+            job.reject(error);
+            continue;
+          }
+
+          active += 1;
+          Promise.resolve()
+            .then(job.task)
+            .then(job.resolve, job.reject)
+            .finally(() => {
+              active -= 1;
+              next();
+            });
+        }
+      }
+
+      return {
+        /**
+         * @template T
+         * @param {() => Promise<T>} task
+         * @returns {Promise<T>}
+         */
+        run(task) {
+          return new Promise((resolve, reject) => {
+            queue.push({ task, resolve, reject });
+            next();
+          });
+        }
+      };
+    }
+
+    /**
+     * Stylesheets are fetched and rewritten in the caller's chain; every other
+     * asset is a leaf that goes through the pool.
+     */
+    function isStylesheetAsset(kind, url) {
+      return kind === "style" || looksLikeCssUrl(url);
+    }
+
+    function looksLikeCssUrl(url) {
+      try {
+        return new URL(url).pathname.toLowerCase().endsWith(".css");
+      } catch (_error) {
+        return false;
+      }
     }
 
     /**
@@ -106,54 +190,18 @@
     }
 
     /**
-     * Try serializer execution paths from most modern to most compatible.
-     *
-     * The export page can call `chrome.scripting` in supported Chromium builds.
-     * Legacy `tabs.executeScript` and the background service-worker fallback keep
-     * the same serializer available in older or restricted extension contexts.
+     * Run the self-contained serializer in the tab through `chrome.scripting`,
+     * a required permission that every supported (MV3) browser exposes to
+     * extension pages.
      */
     function executeSerializerInTab(tabId, options) {
-      const scriptingApi = getScriptingApi();
-      if (scriptingApi && typeof scriptingApi.api.executeScript === "function") {
-        return executeSerializerWithScriptingApi(scriptingApi, tabId, options);
+      if (typeof chrome === "undefined" || !chrome.scripting || typeof chrome.scripting.executeScript !== "function") {
+        return Promise.reject(new Error(
+          "HTML export needs the scripting API. Reload TabPack from your browser's extensions page, then reopen TabPack."
+        ));
       }
 
-      if (chrome.tabs && typeof chrome.tabs.executeScript === "function") {
-        return executeSerializerWithLegacyTabsApi(tabId, options);
-      }
-
-      if (chrome.runtime && typeof chrome.runtime.sendMessage === "function") {
-        return executeSerializerWithBackground(tabId, options);
-      }
-
-      return Promise.reject(new Error(
-        "HTML export requires the scripting API or the background serializer. Reload TabPack from your browser extensions page after updating the extension, then reopen TabPack."
-      ));
-    }
-
-    /** Detect callback-style Chrome APIs and promise-style browser APIs. */
-    function getScriptingApi() {
-      if (typeof chrome !== "undefined" && chrome.scripting) {
-        return {
-          api: chrome.scripting,
-          style: "callback"
-        };
-      }
-
-      const promiseBrowser = root.browser;
-      if (promiseBrowser && promiseBrowser.scripting) {
-        return {
-          api: promiseBrowser.scripting,
-          style: "promise"
-        };
-      }
-
-      return null;
-    }
-
-    /** Execute the self-contained serializer function through `chrome.scripting`. */
-    function executeSerializerWithScriptingApi(scriptingApiInfo, tabId, options) {
-      const executeOptions = {
+      return executeScript({
         target: {
           tabId
         },
@@ -161,77 +209,30 @@
         args: [
           options
         ]
-      };
-
-      if (scriptingApiInfo.style === "promise") {
-        return scriptingApiInfo.api.executeScript(executeOptions).then((results) => {
-          const firstResult = Array.isArray(results) ? results[0] : null;
-          return firstResult ? firstResult.result : null;
-        });
-      }
-
-      return executeScript(executeOptions).then((results) => {
-        const firstResult = Array.isArray(results) ? results[0] : null;
-        return firstResult ? firstResult.result : null;
-      });
-    }
-
-    /** Fallback for older Chromium APIs that accept a string of injected code. */
-    function executeSerializerWithLegacyTabsApi(tabId, options) {
-      const code = `(${serializeCompleteHtmlInPage.toString()})(${JSON.stringify(options)})`;
-      return executeLegacyTabScript(tabId, {
-        code,
-        runAt: "document_idle"
       }).then((results) => {
-        return Array.isArray(results) ? results[0] : null;
+        return Array.isArray(results) && results[0] ? results[0].result : null;
       });
-    }
-
-    /**
-     * Ask the service worker to run the serializer when the export page cannot
-     * access a suitable script execution API directly.
-     */
-    function executeSerializerWithBackground(tabId, options) {
-      return sendRuntimeMessage({
-        type: RUN_SERIALIZER_IN_TAB_MESSAGE,
-        tabId,
-        options
-      }).catch((error) => {
-        throw new Error(formatBackgroundSerializerError(error.message));
-      }).then((response) => {
-        if (!response) {
-          throw new Error("The background serializer returned no response.");
-        }
-
-        if (!response.ok) {
-          throw new Error(response.error || "The background serializer failed.");
-        }
-
-        return response.result || null;
-      });
-    }
-
-    function formatBackgroundSerializerError(message) {
-      const details = String(message || "").trim();
-      if (/receiving end does not exist/i.test(details)) {
-        return "The background serializer is not available. Reload TabPack from your browser extensions page, then reopen TabPack.";
-      }
-
-      return details
-        ? `The background serializer failed: ${details}`
-        : "The background serializer failed.";
     }
 
     /**
      * Track asset de-duplication, reserved filenames, fetched blobs, and warnings
      * for one captured page.
      */
-    function createAssetContext(assetFolderName, assetMode) {
+    function createAssetContext(assetFolderName, assetMode, pageUrl) {
       return {
         assetFolderName,
         assetMode: assetMode || HTML_ASSET_ALL,
+        pageUrl: pageUrl || "",
         usedFileNames: new Set(),
+        reservedNamesByUrl: new Map(),
+        fileNameByUrl: new Map(),
         assetPromisesByUrl: new Map(),
+        reservedStarted: 0,
+        nestedStarted: 0,
+        nestedBudget: assetLimits.maxAssetsPerPage,
+        totalBytes: 0,
+        nextOrder: 0,
+        pool: createConcurrencyPool(assetLimits.fetchConcurrency),
         assets: [],
         failures: []
       };
@@ -242,8 +243,21 @@
      *
      * The serializer may discover the same URL through multiple attributes, so
      * `assetPromisesByUrl` de-duplicates both in-flight and completed fetches.
+     *
+     * `ancestry` lists the stylesheets whose rewriting led here, outermost
+     * first. A URL in its own ancestry is still being processed further up
+     * the chain, so awaiting its promise would deadlock (A waits on B, B on A).
+     * Its reserved name is returned instead: the file exists once the ancestor
+     * finishes. Stylesheets are processed one chain at a time, so every
+     * unfinished stylesheet is an ancestor, and this check covers all cycles.
+     *
+     * @param {string} rawUrl
+     * @param {string | null} preferredFileName
+     * @param {string} kind
+     * @param {any} context
+     * @param {string[]=} ancestry
      */
-    async function ensureAsset(rawUrl, preferredFileName, kind, context) {
+    async function ensureAsset(rawUrl, preferredFileName, kind, context, ancestry = []) {
       throwIfExportStopped();
       const absoluteUrl = normalizeFetchableAssetUrl(rawUrl);
       if (!absoluteUrl) {
@@ -251,17 +265,60 @@
       }
 
       if (context.assetPromisesByUrl.has(absoluteUrl)) {
+        if (ancestry.includes(absoluteUrl)) {
+          return context.fileNameByUrl.get(absoluteUrl) || null;
+        }
         return context.assetPromisesByUrl.get(absoluteUrl);
       }
 
-      const fileName = preferredFileName
-        ? reservePreferredAssetFileName(preferredFileName, context)
-        : allocateAssetFileName(absoluteUrl, kind, context);
+      const isPageResource = context.reservedNamesByUrl.has(absoluteUrl);
+      // Before reserving a name: a blocked URL is never fetched and keeps its
+      // online URL. Stylesheet-nested assets come through here too.
+      const policy = getAssetFetchPolicy(absoluteUrl, context.pageUrl);
+      const skipReason = policy.allowed ? getAssetCountLimitReason(isPageResource, context) : policy.reason;
+      if (skipReason) {
+        recordSkippedAsset(context, absoluteUrl, context.reservedNamesByUrl.get(absoluteUrl) || absoluteUrl, skipReason);
+        // Remember the decision so a second reference is not reported again.
+        const skipped = Promise.resolve(null);
+        context.assetPromisesByUrl.set(absoluteUrl, skipped);
+        return skipped;
+      }
 
-      const assetPromise = (async () => {
+      // A name the serializer already wrote into the HTML wins, whichever
+      // caller (page resource or stylesheet reference) reaches the URL first.
+      let fileName = context.reservedNamesByUrl.get(absoluteUrl);
+      try {
+        if (!fileName) {
+          fileName = preferredFileName
+            ? reservePreferredAssetFileName(preferredFileName, context)
+            : allocateAssetFileName(absoluteUrl, kind, context);
+        }
+      } catch (error) {
+        context.failures.push({
+          url: absoluteUrl,
+          fileName: preferredFileName || absoluteUrl,
+          error: getErrorMessage(error)
+        });
+        return null;
+      }
+
+      if (isPageResource) {
+        context.reservedStarted += 1;
+      } else {
+        context.nestedStarted += 1;
+      }
+      context.fileNameByUrl.set(absoluteUrl, fileName);
+      // The name and the output slot are fixed here, synchronously, in call
+      // order; when the download finishes does not change either.
+      const order = context.nextOrder;
+      context.nextOrder += 1;
+      const isStylesheet = isStylesheetAsset(kind, absoluteUrl);
+
+      const fetchAndStore = async () => {
         try {
-          const blob = await fetchAssetAsBlob(absoluteUrl, kind, context);
+          const blob = await fetchAssetAsBlob(absoluteUrl, kind, context, ancestry, isStylesheet);
           context.assets.push({
+            order,
             url: absoluteUrl,
             fileName,
             blob
@@ -275,14 +332,109 @@
           context.failures.push({
             url: absoluteUrl,
             fileName,
-            error: getErrorMessage(error)
+            error: getErrorMessage(error),
+            skipped: Boolean(error && error.tabPackSkipped)
           });
           return null;
         }
-      })();
+      };
 
+      // Leaf fetches never wait on another asset, so they can run in parallel
+      // without creating a wait cycle.
+      const assetPromise = markHandled(isStylesheet ? fetchAndStore() : context.pool.run(fetchAndStore));
       context.assetPromisesByUrl.set(absoluteUrl, assetPromise);
       return assetPromise;
+    }
+
+    /**
+     * Page resources (the names already in the HTML) get the per-page asset
+     * budget first; stylesheet-nested assets get what is left.
+     */
+    function getAssetCountLimitReason(isPageResource, context) {
+      const withinLimit = isPageResource
+        ? context.reservedStarted < assetLimits.maxAssetsPerPage
+        : context.nestedStarted < context.nestedBudget;
+      return withinLimit ? "" : "Skipped: per-page asset limit reached";
+    }
+
+    /** Record an asset TabPack chose not to download, with the reason. */
+    function recordSkippedAsset(context, url, fileName, reason) {
+      context.failures.push({
+        url,
+        fileName,
+        error: reason,
+        skipped: true
+      });
+    }
+
+    /** @param {string} message */
+    function createSkipError(message) {
+      const error = new Error(message);
+      /** @type {any} */ (error).tabPackSkipped = true;
+      return error;
+    }
+
+    /**
+     * Point HTML references to page resources that were skipped (limits, or
+     * later the fetch policy) back at their online URLs, instead of at local
+     * files that will never exist. Local references contain only
+     * `encodeURIComponent` output, so a plain string replacement is exact.
+     */
+    function restoreSkippedPageReferences(html, context) {
+      let result = html;
+      for (const failure of context.failures) {
+        const reservedName = context.reservedNamesByUrl.get(failure.url);
+        if (!failure.skipped || !reservedName) {
+          continue;
+        }
+
+        const localReference = `./${encodeURIComponent(context.assetFolderName)}/${encodeURIComponent(reservedName)}`;
+        result = result.split(localReference).join(failure.url.replace(/"/g, "%22"));
+      }
+      return result;
+    }
+
+    /** Read the limits once; tests can lower them through context.constants. */
+    function getAssetLimits(source) {
+      return {
+        maxAssetsPerPage: source.MAX_ASSETS_PER_PAGE || 500,
+        maxAssetBytes: source.MAX_ASSET_BYTES || 50 * 1024 * 1024,
+        maxPageAssetBytes: source.MAX_PAGE_ASSET_BYTES || 300 * 1024 * 1024,
+        maxCssNestingDepth: source.MAX_CSS_NESTING_DEPTH || 8,
+        fetchConcurrency: source.ASSET_FETCH_CONCURRENCY || 6
+      };
+    }
+
+    /** @param {number} bytes */
+    function formatMegabytes(bytes) {
+      return `${Math.round(bytes / (1024 * 1024))} MB`;
+    }
+
+    /**
+     * Reserve every file name the serializer wrote into the HTML before any
+     * fetch starts, so an asset found later inside a stylesheet can never take
+     * one of them. The serializer's names are already clean and unique among
+     * themselves, and are used as they are: renaming one would break the
+     * reference in the HTML.
+     */
+    function reserveSerializerAssetNames(resources, context) {
+      for (const resource of resources) {
+        const absoluteUrl = normalizeFetchableAssetUrl(resource.url);
+        const fileName = resource.fileName;
+        if (!absoluteUrl || !fileName) {
+          continue;
+        }
+
+        if (trimAssetFileName(sanitizeAssetFileName(fileName)) !== fileName) {
+          logMessage(`Asset name ${fileName} differs from TabPack's own file-name rules; keeping the serializer's name so the page's reference still matches.`, "warning");
+        }
+
+        context.usedFileNames.add(fileName.toLowerCase());
+        context.reservedNamesByUrl.set(absoluteUrl, fileName);
+      }
+
+      const pageResourceCount = Math.min(context.reservedNamesByUrl.size, assetLimits.maxAssetsPerPage);
+      context.nestedBudget = Math.max(0, assetLimits.maxAssetsPerPage - pageResourceCount);
     }
 
     /** Accept only absolute HTTP/HTTPS asset URLs for extension-page fetches. */
@@ -315,7 +467,7 @@
         return sanitized;
       }
 
-      return uniquifyAssetFileName(sanitized, context);
+      return uniquifyAssetFileName(sanitized, context.usedFileNames);
     }
 
     /** Derive a filesystem-safe asset filename from a URL plus resource kind. */
@@ -340,47 +492,7 @@
         candidate = `${candidate}${fallbackExtension}`;
       }
 
-      return uniquifyAssetFileName(candidate, context);
-    }
-
-    function sanitizeAssetFileName(fileName) {
-      const sanitized = String(fileName)
-        .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
-        .replace(/^\.+/g, "")
-        .replace(/[.\s]+$/g, "")
-        .trim();
-      return isReservedAssetFileName(sanitized) ? `${sanitized}_asset` : sanitized;
-    }
-
-    function trimAssetFileName(fileName) {
-      if (fileName.length <= MAX_ASSET_FILE_NAME_LENGTH) {
-        return fileName;
-      }
-
-      const dotIndex = fileName.lastIndexOf(".");
-      if (dotIndex > 0 && dotIndex > fileName.length - 16) {
-        const extension = fileName.slice(dotIndex);
-        return fileName
-          .slice(0, MAX_ASSET_FILE_NAME_LENGTH - extension.length)
-          .replace(/[.\s]+$/g, "") + extension;
-      }
-
-      return fileName.slice(0, MAX_ASSET_FILE_NAME_LENGTH).replace(/[.\s]+$/g, "");
-    }
-
-    function uniquifyAssetFileName(fileName, context) {
-      const splitName = splitFileName(trimAssetFileName(fileName || "asset") || "asset");
-      let candidate = `${splitName.baseName}${splitName.extension}`;
-      let counter = 1;
-
-      while (context.usedFileNames.has(candidate.toLowerCase())) {
-        candidate = `${splitName.baseName} (${counter})${splitName.extension}`;
-        candidate = trimAssetFileName(candidate);
-        counter += 1;
-      }
-
-      context.usedFileNames.add(candidate.toLowerCase());
-      return candidate;
+      return uniquifyAssetFileName(candidate, context.usedFileNames);
     }
 
     function getFallbackExtension(kind) {
@@ -400,40 +512,114 @@
     }
 
     /**
-     * Fetch one asset using page-like credentials.
+     * Fetch one asset, with cookies only when it is on the page's own origin
+     * (see `getAssetFetchPolicy`).
      *
      * CSS files are special because their own `url(...)` and `@import` references
      * must either be absolutized or recursively localized depending on mode.
      */
-    async function fetchAssetAsBlob(absoluteUrl, kind, context) {
+    async function fetchAssetAsBlob(absoluteUrl, kind, context, ancestry = [], inStylesheetChain = true) {
       throwIfExportStopped();
-      const response = await fetch(absoluteUrl, {
-        credentials: "include",
-        cache: "force-cache",
-        signal: state.exportAbortController ? state.exportAbortController.signal : undefined
-      });
+      const response = await fetchWithPolicy(absoluteUrl, context.pageUrl);
       throwIfExportStopped();
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status} ${response.statusText || ""}`.trim());
       }
 
+      const declaredLength = Number(response.headers.get("content-length"));
+      if (Number.isFinite(declaredLength) && declaredLength > assetLimits.maxAssetBytes) {
+        try {
+          await response.body?.cancel();
+        } catch (_error) {
+          // The body is not needed either way.
+        }
+        throw createSkipError(`Skipped: asset is larger than ${formatMegabytes(assetLimits.maxAssetBytes)}`);
+      }
+
       const contentType = response.headers.get("content-type") || "";
+      let blob;
 
       if (kind === "style" || looksLikeCssAsset(absoluteUrl, contentType)) {
         const cssText = await response.text();
         throwIfExportStopped();
-        const rewrittenCss = context.assetMode === HTML_ASSET_ALL
-          ? await rewriteCssAssetUrls(cssText, absoluteUrl, context)
-          : absolutizeCssAssetUrls(cssText, absoluteUrl);
-        return new Blob([rewrittenCss], {
+        let rewrittenCss;
+        if (context.assetMode !== HTML_ASSET_ALL) {
+          rewrittenCss = absolutizeCssAssetUrls(cssText, absoluteUrl);
+        } else if (!inStylesheetChain) {
+          // CSS found by content type in a parallel leaf fetch. Following its
+          // references from here could make two stylesheets wait on each
+          // other, so keep them online instead.
+          rewrittenCss = absolutizeCssAssetUrls(cssText, absoluteUrl);
+        } else if (ancestry.length >= assetLimits.maxCssNestingDepth) {
+          // Too deep: keep this sheet's own references online.
+          rewrittenCss = absolutizeCssAssetUrls(cssText, absoluteUrl);
+        } else {
+          rewrittenCss = await rewriteCssAssetUrls(cssText, absoluteUrl, context, [...ancestry, absoluteUrl]);
+        }
+        blob = new Blob([rewrittenCss], {
           type: contentType || "text/css;charset=utf-8"
         });
+      } else {
+        blob = await response.blob();
+        throwIfExportStopped();
       }
 
-      const blob = await response.blob();
-      throwIfExportStopped();
+      if (blob.size > assetLimits.maxAssetBytes) {
+        throw createSkipError(`Skipped: asset is larger than ${formatMegabytes(assetLimits.maxAssetBytes)}`);
+      }
+
+      if (context.totalBytes + blob.size > assetLimits.maxPageAssetBytes) {
+        throw createSkipError(`Skipped: page assets would exceed ${formatMegabytes(assetLimits.maxPageAssetBytes)}`);
+      }
+
+      context.totalBytes += blob.size;
       return blob;
+    }
+
+    /**
+     * Apply the fetch policy to the request and to any redirects.
+     *
+     * A same-origin request carries cookies, so it must not follow a redirect
+     * on its own: the browser would send those cookies on to wherever the
+     * redirect points. It is made with `redirect: "manual"`, and a redirect is
+     * then followed by a second, cookie-less request. After a followed
+     * redirect, a response that ended on a private-network host (from a page
+     * on a public host) is discarded. That request has already been made by
+     * then; Chromium's Private Network Access checks are the guard for it.
+     *
+     * @param {string} absoluteUrl
+     * @param {string} pageUrl
+     */
+    async function fetchWithPolicy(absoluteUrl, pageUrl) {
+      const policy = getAssetFetchPolicy(absoluteUrl, pageUrl);
+      if (!policy.allowed) {
+        throw createSkipError(policy.reason);
+      }
+
+      const signal = state.exportAbortController ? state.exportAbortController.signal : undefined;
+      let response;
+      if (policy.credentials === "include") {
+        response = await fetch(absoluteUrl, { credentials: "include", redirect: "manual", cache: "force-cache", signal });
+        if (response.type !== "opaqueredirect") {
+          return response;
+        }
+        throwIfExportStopped();
+      }
+
+      response = await fetch(absoluteUrl, { credentials: "omit", redirect: "follow", cache: "force-cache", signal });
+      if (response.redirected && response.url) {
+        const finalPolicy = getAssetFetchPolicy(response.url, pageUrl);
+        if (!finalPolicy.allowed) {
+          try {
+            await response.body?.cancel();
+          } catch (_error) {
+            // The body is discarded either way.
+          }
+          throw createSkipError("Skipped: asset redirected to a private-network address");
+        }
+      }
+      return response;
     }
 
     function looksLikeCssAsset(absoluteUrl, contentType) {
@@ -449,9 +635,9 @@
     }
 
     /** Localize both CSS `url(...)` and quoted `@import` references. */
-    async function rewriteCssAssetUrls(cssText, cssUrl, context) {
-      const withUrls = await rewriteCssUrlFunctions(cssText, cssUrl, context);
-      return rewriteCssImports(withUrls, cssUrl, context);
+    async function rewriteCssAssetUrls(cssText, cssUrl, context, ancestry) {
+      const withUrls = await rewriteCssUrlFunctions(cssText, cssUrl, context, ancestry);
+      return rewriteCssImports(withUrls, cssUrl, context, ancestry);
     }
 
     /**
@@ -470,26 +656,37 @@
       });
     }
 
-    async function rewriteCssUrlFunctions(cssText, cssUrl, context) {
+    /**
+     * Rewrite `url(...)` references. Names are reserved in source order as the
+     * walk goes; nested stylesheets (`@import url(...)`, or `.css` URLs) are
+     * awaited in this chain, while leaf assets download in parallel and are
+     * awaited together at the end.
+     */
+    async function rewriteCssUrlFunctions(cssText, cssUrl, context, ancestry) {
       const urlRegex = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
-      let result = "";
+      /** @type {Array<string | Promise<string>>} */
+      const parts = [];
       let lastIndex = 0;
       let match = urlRegex.exec(cssText);
 
       while (match) {
         throwIfExportStopped();
         const rawUrl = match[2].trim();
-        const replacement = await makeCssLocalUrl(match[0], rawUrl, cssUrl, "asset", context);
-        result += cssText.slice(lastIndex, match.index);
-        result += replacement;
+        const isImport = /@import\s*$/i.test(cssText.slice(Math.max(0, match.index - 32), match.index));
+        const kind = isImport ? "style" : "asset";
+        const replacement = markHandled(makeCssLocalUrl(match[0], rawUrl, cssUrl, kind, context, ancestry));
+        parts.push(cssText.slice(lastIndex, match.index));
+        const nestedUrl = resolveNestedAssetUrl(rawUrl, cssUrl);
+        parts.push(nestedUrl && isStylesheetAsset(kind, nestedUrl) ? await replacement : replacement);
         lastIndex = match.index + match[0].length;
         match = urlRegex.exec(cssText);
       }
 
-      return result + cssText.slice(lastIndex);
+      parts.push(cssText.slice(lastIndex));
+      return (await Promise.all(parts)).join("");
     }
 
-    async function rewriteCssImports(cssText, cssUrl, context) {
+    async function rewriteCssImports(cssText, cssUrl, context, ancestry) {
       const importRegex = /@import\s+(['"])([^'"]+)\1/g;
       let result = "";
       let lastIndex = 0;
@@ -498,7 +695,7 @@
       while (match) {
         throwIfExportStopped();
         const rawUrl = match[2].trim();
-        const replacement = await makeCssImportLocalUrl(match[0], rawUrl, cssUrl, context);
+        const replacement = await makeCssImportLocalUrl(match[0], rawUrl, cssUrl, context, ancestry);
         result += cssText.slice(lastIndex, match.index);
         result += replacement;
         lastIndex = match.index + match[0].length;
@@ -508,26 +705,37 @@
       return result + cssText.slice(lastIndex);
     }
 
-    async function makeCssLocalUrl(originalText, rawUrl, cssUrl, kind, context) {
+    async function makeCssLocalUrl(originalText, rawUrl, cssUrl, kind, context, ancestry) {
       throwIfExportStopped();
       const absoluteUrl = resolveNestedAssetUrl(rawUrl, cssUrl);
       if (!absoluteUrl) {
         return originalText;
       }
 
-      const localFileName = await ensureAsset(absoluteUrl, null, kind, context);
-      return localFileName ? `url("${escapeCssString(localFileName)}")` : originalText;
+      const localFileName = await ensureAsset(absoluteUrl, null, kind, context, ancestry);
+      // Not saved locally (failed or skipped): keep it online. The original
+      // text may be relative, which would break inside the asset folder.
+      return `url("${escapeCssString(localFileName ? toLocalCssReference(localFileName) : absoluteUrl)}")`;
     }
 
-    async function makeCssImportLocalUrl(originalText, rawUrl, cssUrl, context) {
+    async function makeCssImportLocalUrl(originalText, rawUrl, cssUrl, context, ancestry) {
       throwIfExportStopped();
       const absoluteUrl = resolveNestedAssetUrl(rawUrl, cssUrl);
       if (!absoluteUrl) {
         return originalText;
       }
 
-      const localFileName = await ensureAsset(absoluteUrl, null, "style", context);
-      return localFileName ? `@import "${escapeCssString(localFileName)}"` : originalText;
+      const localFileName = await ensureAsset(absoluteUrl, null, "style", context, ancestry);
+      return `@import "${escapeCssString(localFileName ? toLocalCssReference(localFileName) : absoluteUrl)}"`;
+    }
+
+    /**
+     * Stylesheets live inside the asset folder, so a nested asset is referenced
+     * by its file name alone. Encode it: the reference is a URL, and `#`, `%`
+     * or spaces in a file name would otherwise point somewhere else.
+     */
+    function toLocalCssReference(localFileName) {
+      return encodeURIComponent(localFileName);
     }
 
     function resolveNestedAssetUrl(rawUrl, baseUrl) {

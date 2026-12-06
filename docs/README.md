@@ -16,5 +16,7 @@ This folder holds the deeper material behind the concise project README.
 ## Project References
 
 - [Privacy Policy](../PRIVACY.md)
+- [Contributing Guide](../CONTRIBUTING.md)
+- [Contributor License Agreement](../CLA.md)
 - [Manual QA Checklists](../tests/manual/)
 - [Changelog](../CHANGELOG.md)

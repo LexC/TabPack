@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.2.0
+
+### Fixed
+
+- **Retry failed tabs** now writes each page to the exact path the failed run planned for it, with that run's mode and folder settings, instead of renumbering it.
+- Overwrite mode no longer deletes the previous `N.html`, `N_files/`, `N.mhtml` or `tab-groups.csv` before the new capture succeeds, so a failed capture keeps the old export.
+- Exports no longer hang on pages with very long colliding asset names, or on stylesheets that import each other.
+- Asset paths now work for page titles and folders containing `#`, `%`, spaces or commas.
+- A stylesheet asset can no longer take a file name the page already uses, which could save the wrong content under that name.
+
+### Security
+
+- Asset requests send cookies only to the page's own site. Assets on other sites, and redirects from the page's site, are fetched without cookies.
+- Pages on public sites can no longer make TabPack fetch addresses on your local or private network.
+- CSV cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed with `'` so spreadsheet apps don't run them as formulas.
+
+### Changed
+
+- **Close tabs after successful export** closes a tab only after its files are confirmed written. With the Downloads fallback it waits for the browser to report each download as finished. Tabs whose page had asset warnings stay open.
+- HTML asset modes now have per-page limits (500 assets, 50 MB per asset, 300 MB per page, 8 levels of stylesheet nesting). Skipped assets keep their online URL.
+- Assets download in parallel (up to 6 at a time per page), so asset-heavy pages export much faster.
+- Saved HTML is closer to what you saw: styles added by scripts, adopted style sheets, text typed into form fields (never passwords, payment fields or one-time codes), checkbox and select choices, the full doctype, canvas drawings and open shadow DOM are kept.
+- CSV page titles keep their original wording and spacing. Only encoding glitches, curly quotes and line breaks are cleaned.
+- When the remembered output folder needs access again, a **Restore access** button asks for it in one click instead of re-picking the folder.
+- The background service worker has been removed: HTML pages are serialized only through the `scripting` API. The extension now declares a minimum browser version of 98. No action is needed when updating.
+
 ## 1.1.0
 
 - Add an optional `tab-groups.csv` report checkbox, off by default.

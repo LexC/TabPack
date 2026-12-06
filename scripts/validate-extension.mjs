@@ -16,7 +16,6 @@ const repositoryUrl = "https://github.com/LexC/TabPack";
 
 const expectedFiles = [
   "manifest.json",
-  "background/service-worker.js",
   "popup/popup.html",
   "popup/popup.css",
   "popup/popup.js",
@@ -100,7 +99,6 @@ const requiredGitignoreEntries = [
 
 const allowedZipRootEntries = new Set([
   "manifest.json",
-  "background",
   "popup",
   "export",
   "shared",
@@ -305,7 +303,15 @@ function validateManifest(manifest, errors) {
     errors.push("manifest.json must use manifest_version 3.");
   }
 
-  validateManifestFile(manifest.background?.service_worker, "background.service_worker", errors);
+  // TabPack has no background context. If one is added later, its script
+  // must exist and its folder must be allowed in the release ZIP.
+  if (manifest.background) {
+    validateManifestFile(manifest.background.service_worker, "background.service_worker", errors);
+  }
+
+  if (!/^\d+(\.\d+){0,3}$/.test(String(manifest.minimum_chrome_version || ""))) {
+    errors.push("manifest.json must declare minimum_chrome_version so the browser APIs TabPack uses are guaranteed to exist.");
+  }
   validateManifestFile(manifest.action?.default_popup, "action.default_popup", errors);
 
   for (const [size, relativePath] of Object.entries(manifest.icons || {})) {

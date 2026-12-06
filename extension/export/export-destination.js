@@ -28,6 +28,8 @@
     const isUserCancellation = context.isUserCancellation;
     const saveExportPreferences = context.saveExportPreferences;
     const refreshPlanDisplay = context.refreshPlanDisplay;
+    // Injectable so the restore flow can be tested without IndexedDB.
+    const directoryStore = context.directoryStore || createIndexedDbDirectoryStore();
 
     function updateExportAvailability() {
       context.renderer.updateExportAvailability();
@@ -61,20 +63,20 @@
     }
 
     /**
-     * Restore the persisted File System Access directory handle when the browser
-     * still considers it valid and writable.
+     * Restore the persisted File System Access directory handle.
      *
      * Directory handles are stored in IndexedDB because `chrome.storage` cannot
-     * persist these structured-clone objects. Permission may still expire between
-     * sessions, so restore never prompts; it only reuses already-granted access.
+     * persist these structured-clone objects. Permission may expire between
+     * sessions, and restore never prompts: when the browser reports "prompt",
+     * the handle is kept and **Restore access** asks again on the user's click.
      */
     async function restoreRememberedOutputFolder() {
-      if (!supportsFileSystemAccess() || typeof indexedDB === "undefined") {
+      if (!supportsFileSystemAccess()) {
         return;
       }
 
       try {
-        const directoryHandle = await readRememberedDirectoryHandle();
+        const directoryHandle = await directoryStore.read();
         if (!directoryHandle) {
           return;
         }
@@ -83,19 +85,79 @@
           ? await directoryHandle.queryPermission({ mode: "readwrite" })
           : "granted";
 
+        if (currentPermission === "prompt" && typeof directoryHandle.requestPermission === "function") {
+          state.rememberedDirectoryHandle = directoryHandle;
+          setRestoreFolderButtonVisible(true);
+          elements.selectedFolderText.textContent = `Saved folder \u201C${directoryHandle.name || "chosen folder"}\u201D needs access again.`;
+          elements.selectedFolderText.className = "status warning";
+          logMessage("Remembered output folder found. Click Restore access to allow writing to it again.", "warning");
+          return;
+        }
+
         if (currentPermission !== "granted") {
+          state.rememberedDirectoryHandle = null;
+          setRestoreFolderButtonVisible(false);
           elements.selectedFolderText.textContent = "Saved folder needs permission again. Choose folder.";
           elements.selectedFolderText.className = "status warning";
           logMessage("Remembered output folder found, but write permission is not currently granted.", "warning");
           return;
         }
 
-        state.selectedDirectoryHandle = directoryHandle;
-        state.selectedDirectoryWritable = true;
-        renderSelectedDirectoryStatus(directoryHandle);
+        useDirectoryHandle(directoryHandle);
         logMessage(`Restored remembered output folder name: ${directoryHandle.name || "chosen folder"}.`, "success");
       } catch (error) {
         logMessage(`Could not restore remembered output folder: ${getErrorMessage(error)}`, "warning");
+      }
+    }
+
+    /**
+     * Re-request write access to the remembered folder. Bound directly to the
+     * **Restore access** click: nothing is awaited before `requestPermission`,
+     * so the browser still sees the user gesture.
+     */
+    async function restoreFolderAccess() {
+      const directoryHandle = state.rememberedDirectoryHandle;
+      try {
+        if (!directoryHandle || typeof directoryHandle.requestPermission !== "function") {
+          throw new Error("No remembered folder to restore.");
+        }
+
+        const permission = await directoryHandle.requestPermission({ mode: "readwrite" });
+        if (permission !== "granted") {
+          throw new Error(`Permission is ${permission}.`);
+        }
+
+        useDirectoryHandle(directoryHandle);
+        elements.useDownloadsFallback.checked = false;
+        logMessage(`Restored access to output folder name: ${directoryHandle.name || "chosen folder"}.`, "success");
+      } catch (error) {
+        elements.selectedFolderText.textContent = "Access was not granted. Choose folder to pick a folder again.";
+        elements.selectedFolderText.className = "status warning";
+        logMessage(`Could not restore access to the remembered folder: ${getErrorMessage(error)}`, "warning");
+      } finally {
+        updateExportAvailability();
+        refreshPlanDisplay();
+      }
+    }
+
+    /**
+     * Make a writable handle the export destination and forget any pending
+     * remembered handle.
+     *
+     * @param {FileSystemDirectoryHandle} directoryHandle
+     */
+    function useDirectoryHandle(directoryHandle) {
+      state.selectedDirectoryHandle = directoryHandle;
+      state.selectedDirectoryWritable = true;
+      state.rememberedDirectoryHandle = null;
+      setRestoreFolderButtonVisible(false);
+      renderSelectedDirectoryStatus(directoryHandle);
+    }
+
+    /** @param {boolean} visible */
+    function setRestoreFolderButtonVisible(visible) {
+      if (elements.restoreFolderButton) {
+        elements.restoreFolderButton.classList.toggle("hidden", !visible);
       }
     }
 
@@ -142,12 +204,10 @@
           throw new Error("Read/write permission was denied for the selected folder.");
         }
 
-        state.selectedDirectoryHandle = directoryHandle;
-        state.selectedDirectoryWritable = true;
+        useDirectoryHandle(directoryHandle);
         elements.useDownloadsFallback.checked = false;
-        renderSelectedDirectoryStatus(directoryHandle);
         saveExportPreferences();
-        saveRememberedDirectoryHandle(directoryHandle).catch((error) => {
+        directoryStore.save(directoryHandle).catch((error) => {
           logMessage(`Could not remember the selected output folder: ${getErrorMessage(error)}`, "warning");
         });
 
@@ -194,6 +254,23 @@
       }
 
       return true;
+    }
+
+    /**
+     * The default directory store: one IndexedDB key holding the last chosen
+     * handle. Reads return `undefined` when IndexedDB is unavailable.
+     *
+     * @returns {TabPackDirectoryStore}
+     */
+    function createIndexedDbDirectoryStore() {
+      return {
+        read() {
+          return typeof indexedDB === "undefined"
+            ? Promise.resolve(undefined)
+            : readRememberedDirectoryHandle();
+        },
+        save: saveRememberedDirectoryHandle
+      };
     }
 
     /**
@@ -318,6 +395,7 @@
     return Object.freeze({
       initializeDestinationUi,
       restoreRememberedOutputFolder,
+      restoreFolderAccess,
       chooseOutputFolder,
       revealDownloadsFallback,
       ensureSelectedDirectoryReady,

@@ -1,5 +1,6 @@
 // @ts-check
 import { test, expect, chromium } from "@playwright/test";
+import crypto from "node:crypto";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -7,7 +8,10 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
-const extensionPath = path.join(repoRoot, "extension");
+// Release checks can point these at an unpacked release ZIP and a branded
+// browser, e.g. TABPACK_EXTENSION_PATH=/tmp/tabpack-edge TABPACK_BROWSER_CHANNEL=msedge.
+const extensionPath = process.env.TABPACK_EXTENSION_PATH || path.join(repoRoot, "extension");
+const browserChannel = process.env.TABPACK_BROWSER_CHANNEL || "chromium";
 
 let server;
 let baseUrl;
@@ -31,6 +35,61 @@ test.beforeAll(async () => {
   baseUrl = `http://127.0.0.1:${address.port}`;
 });
 
+/**
+ * @param {import("@playwright/test").BrowserContext} context
+ * @returns {Promise<string>}
+ */
+async function getExtensionId(context) {
+  // TabPack has no background service worker, so read the ID of the only
+  // loaded extension from the extensions page (Playwright CSS pierces its
+  // shadow DOM).
+  // Edge's extensions page has a different UI, so fall back to the ID
+  // Chromium derives from an unpacked extension's path.
+  const page = await context.newPage();
+  try {
+    await page.goto("chrome://extensions/");
+    const extensionId = await page.locator("extensions-item").first().getAttribute("id", { timeout: 5000 });
+    if (extensionId && /^[a-p]{32}$/.test(extensionId)) {
+      return extensionId;
+    }
+  } catch (_error) {
+    // Use the path-derived ID below.
+  } finally {
+    await page.close();
+  }
+  return getUnpackedExtensionId(extensionPath);
+}
+
+/**
+ * Chromium's ID for an unpacked extension: SHA-256 of its absolute path
+ * (UTF-16LE on Windows, with an upper-case drive letter; UTF-8 elsewhere),
+ * first 32 hex digits mapped 0-f to a-p.
+ *
+ * @param {string} folder
+ */
+function getUnpackedExtensionId(folder) {
+  const absolute = path.resolve(folder);
+  const bytes = process.platform === "win32"
+    ? Buffer.from(absolute.replace(/^[a-z]:/, (drive) => drive.toUpperCase()), "utf16le")
+    : Buffer.from(absolute, "utf8");
+  const hex = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+  return Array.from(hex, (digit) => String.fromCharCode(97 + parseInt(digit, 16))).join("");
+}
+
+/**
+ * @param {import("@playwright/test").BrowserContext} context
+ * @returns {Promise<string>}
+ */
+async function loadUnpackedWithDevTools(context) {
+  const browser = context.browser();
+  if (!browser) {
+    throw new Error("No browser handle for the DevTools extension load.");
+  }
+  const session = await browser.newBrowserCDPSession();
+  const result = await session.send("Extensions.loadUnpacked", { path: path.resolve(extensionPath) });
+  return result.id;
+}
+
 test.afterAll(async () => {
   await new Promise((resolve) => {
     server.close(resolve);
@@ -38,21 +97,31 @@ test.afterAll(async () => {
 });
 
 test("loads extension, summarizes popup, scans, selects, and previews CSV rows", async () => {
-  const context = await chromium.launchPersistentContext(path.join(os.tmpdir(), `tabpack-e2e-${Date.now()}`), {
-    channel: "chromium",
-    headless: true,
-    args: [
-      `--disable-extensions-except=${extensionPath}`,
-      `--load-extension=${extensionPath}`
-    ]
-  });
+  const userDataDir = path.join(os.tmpdir(), `tabpack-e2e-${Date.now()}`);
+  // Branded Chrome 137+ ignores --load-extension; load through the DevTools
+  // Extensions.loadUnpacked command there instead.
+  const usesDevToolsLoad = browserChannel === "chrome";
+  const context = await chromium.launchPersistentContext(userDataDir, usesDevToolsLoad
+    ? {
+      channel: browserChannel,
+      headless: true,
+      ignoreDefaultArgs: ["--disable-extensions"],
+      args: ["--enable-unsafe-extension-debugging"]
+    }
+    : {
+      channel: browserChannel,
+      headless: true,
+      args: [
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`
+      ]
+    });
 
   try {
-    let [serviceWorker] = context.serviceWorkers();
-    if (!serviceWorker) {
-      serviceWorker = await context.waitForEvent("serviceworker");
-    }
-    const extensionId = serviceWorker.url().split("/")[2];
+    const extensionId = usesDevToolsLoad
+      ? await loadUnpackedWithDevTools(context)
+      : await getExtensionId(context);
+    expect(context.serviceWorkers()).toEqual([]);
 
     const firstPage = await context.newPage();
     await firstPage.goto(`${baseUrl}/one.html`);

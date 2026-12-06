@@ -17,6 +17,7 @@ The extension can read:
 - URLs and titles of tabs in the current browser window.
 - Microsoft Edge or Chromium tab group metadata.
 - Page HTML and referenced page assets for supported export modes.
+- The text currently typed into visible form fields on pages exported in an HTML mode, so the saved page shows what you saw. Password fields, payment card fields and one-time codes are never saved.
 - Export preferences stored locally by the browser, such as mode and conflict behavior.
 
 ## File Exports
@@ -30,6 +31,8 @@ TabPack does not upload exported files anywhere.
 ## Network Requests
 
 HTML asset export modes may fetch assets that are already referenced by the open page so they can be saved into local `_files` folders. The extension does not refetch the page URL itself for export.
+
+Asset requests send your cookies only to the page's own site (the exact origin of the page, such as `https://www.example.com`). Assets on any other site, including CDNs, are fetched without cookies, and a redirect from the page's own site is followed without cookies. A page on a public site cannot make TabPack fetch addresses on your local or private network (such as `localhost`, `192.168.x.x` or `.local` names); those references are skipped and keep their online URL.
 
 HTTP/HTTPS host access is requested at runtime for HTML export modes. CSV and MHTML exports do not need that optional host access.
 

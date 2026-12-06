@@ -4,6 +4,10 @@
 
 TabPack
 
+## Publisher Name
+
+Lex
+
 ## Short Description
 
 Save Tab Groups as Local Files
@@ -23,6 +27,8 @@ Productivity, Developer Tools, Accessibility
 ## Privacy Notes
 
 TabPack needs tab, tab group, scripting, and storage permissions to inspect grouped tabs, serialize open pages, and remember settings. MHTML capture, Downloads fallback, and HTTP/HTTPS host access are requested at runtime only when the selected export mode needs them.
+
+HTML asset modes fetch only assets the open page already references. Those requests send cookies only to the page's own site, and pages on public sites can't make TabPack reach local-network addresses. HTML exports include text typed into form fields, except passwords, payment card fields and one-time codes. TabPack has no background service worker; it runs only while its popup or export page is open.
 
 Exports stay on the user's device.
 

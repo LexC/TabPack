@@ -15,6 +15,12 @@
 - [ ] Choose a folder, close TabPack, reopen TabPack.
 - [ ] Confirm the folder is restored if Edge still grants write permission.
 - [ ] If permission is not granted, confirm the UI asks you to choose the folder again.
+- [ ] Choose a folder, restart the browser, and open TabPack again.
+- [ ] Confirm the status says the saved folder needs access again and **Restore access** appears next to **Choose folder**.
+- [ ] Click **Restore access** once and allow access in the browser prompt.
+- [ ] Confirm the folder is selected, the button disappears, and an export writes to that folder.
+- [ ] Repeat, but block access in the prompt: confirm the button stays and the status says to choose a folder again.
+- [ ] Repeat, but click **Choose folder** and pick another folder: confirm the button disappears.
 
 ## Conflict Behavior
 
@@ -23,6 +29,7 @@
 - [ ] Confirm existing files remain and new files use suffixes such as `1 (1).html`.
 - [ ] Export again with Overwrite existing files.
 - [ ] Confirm matching files and `_files/` folders are replaced.
+- [ ] Export a group with Overwrite existing files, then make one page fail to capture (for example, close or discard its tab just before exporting) and export again with Overwrite. Confirm the previous `N.html` and `N_files/` for the failed page are still there, unchanged.
 
 ## Downloads Fallback
 

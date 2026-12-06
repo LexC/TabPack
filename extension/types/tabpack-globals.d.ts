@@ -16,7 +16,11 @@ interface TabPackConstantsApi {
   HTML_ASSET_ALL: string;
   CSV_FILE_NAME: string;
   TITLE_FILENAME_LIMIT: number;
-  RUN_SERIALIZER_IN_TAB_MESSAGE: string;
+  MAX_ASSETS_PER_PAGE: number;
+  MAX_ASSET_BYTES: number;
+  MAX_PAGE_ASSET_BYTES: number;
+  MAX_CSS_NESTING_DEPTH: number;
+  ASSET_FETCH_CONCURRENCY: number;
 }
 
 interface TabPackBrowserApi {
@@ -25,9 +29,8 @@ interface TabPackBrowserApi {
   getTabGroup(groupId: number): Promise<chrome.tabGroups.TabGroup>;
   removeTab(tabId: number): Promise<void>;
   download(options: chrome.downloads.DownloadOptions): Promise<number>;
+  waitForDownloadComplete(downloadId: number, options?: { timeoutMs?: number; signal?: AbortSignal | null }): Promise<void>;
   executeScript(options: any): Promise<any[]>;
-  executeLegacyTabScript(tabId: number, options: Record<string, unknown>): Promise<unknown[]>;
-  sendRuntimeMessage(message: unknown): Promise<any>;
   saveAsMHTML(options: chrome.pageCapture.SaveDetails): Promise<Blob>;
   storageGet(keys: string | string[] | Record<string, unknown> | null): Promise<any>;
   storageSet(items: Record<string, unknown>): Promise<void>;
@@ -87,6 +90,9 @@ interface TabPackExportPlan {
   csvRelativePath: string;
   filenameMode: string;
   preserveOriginalNumbers: boolean;
+  /** Destination layout the paths were planned for (set by applyModeAndPaths). */
+  createRootFolder?: boolean;
+  downloadsFallback?: boolean;
 }
 
 interface TabPackExportResult {
@@ -98,6 +104,8 @@ interface TabPackExportResult {
   totalItems: number;
   progressUnit: string;
   pageResults?: TabPackPageResult[];
+  /** Copy of the plan the original (non-retry) run wrote; retries reuse it. */
+  planSnapshot?: TabPackExportPlan;
 }
 
 interface TabPackPageResult {
@@ -135,6 +143,15 @@ interface TabPackAssetFailure {
   url: string;
   fileName: string;
   error: string;
+  /** True when TabPack chose not to download the asset (a limit or policy). */
+  skipped?: boolean;
+}
+
+/** `credentials` is set when allowed; `reason` when not. */
+interface TabPackAssetFetchPolicy {
+  allowed: boolean;
+  credentials?: "include" | "omit";
+  reason?: string;
 }
 
 interface TabPackHtmlPackage {
@@ -149,6 +166,7 @@ interface TabPackExportElements {
   retryFailedButton?: HTMLButtonElement;
   stopExportButton?: HTMLButtonElement;
   chooseFolderButton?: HTMLButtonElement;
+  restoreFolderButton?: HTMLButtonElement;
   selectedFolderText?: HTMLElement;
   createRootFolder?: HTMLInputElement;
   fallbackPanel?: HTMLElement;
@@ -181,6 +199,8 @@ interface TabPackExportElements {
 interface TabPackExportState {
   selectedDirectoryHandle: FileSystemDirectoryHandle | null;
   selectedDirectoryWritable: boolean;
+  /** A saved folder whose permission is "prompt", waiting for Restore access. */
+  rememberedDirectoryHandle: FileSystemDirectoryHandle | null;
   exportPlan: TabPackExportPlan | null;
   skippedTabs: TabPackSkippedTab[];
   isExporting: boolean;
@@ -195,6 +215,8 @@ interface TabPackExportHelpersApi {
   collectTabGroupIds(tabs: Array<Record<string, any>>, options?: Record<string, unknown>): number[];
   buildExportPlanFromTabs(tabs: Array<Record<string, any>>, groupMetadata: Map<number | string, unknown> | Record<string, unknown>, options?: Record<string, unknown>): TabPackExportPlan;
   applyModeAndPaths(plan: TabPackExportPlan, options?: Record<string, unknown>): TabPackExportPlan;
+  selectFilesKeepingPaths(plan: TabPackExportPlan, selectionKeys: Iterable<string>): TabPackExportPlan;
+  clonePlainData<T>(value: T): T;
   buildPlannedRelativePath(groupFolderName: string, fileName: string, options?: Record<string, unknown>): string;
   buildRootRelativePath(fileName: string, options?: Record<string, unknown>): string;
   generateCsvIndex(plan: TabPackExportPlan, options?: Record<string, unknown>): string;
@@ -205,6 +227,11 @@ interface TabPackExportHelpersApi {
   assignUniqueFolderNames(groups: TabPackExportGroup[]): void;
   sanitizeFolderName(input: unknown, groupId: number): string;
   sanitizePageFileBaseName(input: unknown, maxLength?: number): string;
+  isReservedWindowsName(name: string): boolean;
+  splitFileName(fileName: string): { baseName: string; extension: string };
+  sanitizeAssetFileName(fileName: unknown): string;
+  trimAssetFileName(fileName: string, maxLength?: number): string;
+  uniquifyAssetFileName(fileName: string, usedFileNames: Set<string>, maxLength?: number): string;
   isSupportedTabUrl(url: string | undefined): boolean;
   makeSelectionKey(groupId: number, tabId: number): string;
   isHtmlSnapshotMode(mode: string): boolean;
@@ -212,6 +239,8 @@ interface TabPackExportHelpersApi {
   isHtmlAssetMode(mode: string): boolean;
   modeRequiresHostAccess(mode: string): boolean;
   getOptionalHostOrigins(): string[];
+  isPrivateNetworkHost(hostname: string): boolean;
+  getAssetFetchPolicy(assetUrl: string, pageUrl?: string): TabPackAssetFetchPolicy;
 }
 
 interface TabPackExportRendererApi {
@@ -230,9 +259,15 @@ interface TabPackExportRendererApi {
   logMessage(message: string, level?: TabPackLogLevel): void;
 }
 
+interface TabPackDirectoryStore {
+  read(): Promise<FileSystemDirectoryHandle | undefined>;
+  save(handle: FileSystemDirectoryHandle): Promise<void>;
+}
+
 interface TabPackExportDestinationApi {
   initializeDestinationUi(): void;
   restoreRememberedOutputFolder(): Promise<void>;
+  restoreFolderAccess(): Promise<void>;
   chooseOutputFolder(): Promise<void>;
   revealDownloadsFallback(message: string): void;
   ensureSelectedDirectoryReady(): Promise<void>;
@@ -267,7 +302,6 @@ interface TabPackExportContext {
   isDownloadsFallbackSelected(): boolean;
   shouldExportCsvReport(): boolean;
   getCsvSelectedRowCount(plan: TabPackExportPlan): number;
-  buildPlannedRelativePath(groupFolderName: string, fileName: string): string;
   throwIfExportStopped(): void;
   isExportStopError(error: unknown): boolean;
   getErrorMessage(error: unknown): string;
@@ -276,6 +310,8 @@ interface TabPackExportContext {
   applyModeAndPaths(plan: TabPackExportPlan): void;
   saveExportPreferences(): void;
   hasRetryableFailedTabs(): boolean;
+  /** Overrides the IndexedDB folder-handle store (tests). */
+  directoryStore?: TabPackDirectoryStore;
   renderer: TabPackExportRendererApi | null;
   destination: TabPackExportDestinationApi | null;
   htmlCapture: TabPackHtmlCaptureApi | null;
@@ -294,8 +330,6 @@ declare var TabPackExportDestination: TabPackFactory<TabPackExportDestinationApi
 declare var TabPackHtmlCapture: TabPackFactory<TabPackHtmlCaptureApi>;
 declare var TabPackExportWriter: TabPackFactory<TabPackExportWriterApi>;
 declare var serializeCompleteHtmlInPage: (options: Record<string, unknown>) => TabPackCapturedPage;
-declare var browser: any;
-declare function importScripts(...urls: string[]): void;
 
 interface Window {
   showDirectoryPicker?: (options?: { mode?: "read" | "readwrite" }) => Promise<FileSystemDirectoryHandle>;

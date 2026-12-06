@@ -13,6 +13,8 @@
   const MHTML_MODE = constants.MHTML_MODE || "mhtml";
   const CSV_FILE_NAME = constants.CSV_FILE_NAME || "tab-groups.csv";
   const TITLE_FILENAME_LIMIT = constants.TITLE_FILENAME_LIMIT || 80;
+  const MAX_ASSET_FILE_NAME_LENGTH = constants.MAX_ASSET_FILE_NAME_LENGTH || 120;
+  const MAX_UNIQUE_NAME_ATTEMPTS = 10000;
   const FILENAME_MODE_NUMBERED = "numbered";
   const FILENAME_MODE_TITLE = "title";
   const OPTIONAL_HOST_ORIGINS = ["http://*/*", "https://*/*"];
@@ -193,6 +195,10 @@
     plan.mode = mode;
     plan.filenameMode = filenameMode;
     plan.preserveOriginalNumbers = preserveOriginalNumbers;
+    // The destination layout travels with the plan, so the writer (and a
+    // later retry of this plan) never has to read live UI controls.
+    plan.createRootFolder = createRootFolder;
+    plan.downloadsFallback = downloadsFallback;
     plan.csvFileName = CSV_FILE_NAME;
     plan.csvRelativePath = buildRootRelativePath(CSV_FILE_NAME, { rootFolderName, createRootFolder, downloadsFallback });
 
@@ -257,6 +263,50 @@
     return plan;
   }
 
+  /**
+   * Return a deep copy of `plan` with only the files in `selectionKeys`
+   * selected, keeping every file name, asset folder and planned path exactly
+   * as they were. Retry uses this on the plan that actually ran, so a failed
+   * tab is written to the same path, never renumbered.
+   *
+   * A file that had no output in that plan (it was not selected) cannot be
+   * selected here.
+   *
+   * @param {TabPackExportPlan} plan
+   * @param {Iterable<string>} selectionKeys
+   */
+  function selectFilesKeepingPaths(plan, selectionKeys) {
+    const keys = new Set(selectionKeys || []);
+    const copy = clonePlainData(plan);
+    let selectedTotal = 0;
+    let eligibleTotal = 0;
+
+    for (const group of copy.groups || []) {
+      let selectedCount = 0;
+      for (const file of group.files) {
+        file.selected = keys.has(file.selectionKey) && Boolean(file.fileName);
+        if (file.selected) {
+          selectedCount += 1;
+        }
+      }
+      group.selectedCount = selectedCount;
+      selectedTotal += selectedCount;
+      eligibleTotal += group.files.length;
+    }
+
+    copy.totalEligibleTabs = eligibleTotal;
+    copy.totalSelectedTabs = selectedTotal;
+    copy.totalDeselectedTabs = Math.max(0, eligibleTotal - selectedTotal);
+    return copy;
+  }
+
+  /** Deep copy of plain plan data. */
+  function clonePlainData(value) {
+    return typeof structuredClone === "function"
+      ? structuredClone(value)
+      : JSON.parse(JSON.stringify(value));
+  }
+
   function buildPlannedRelativePath(groupFolderName, fileName, options = {}) {
     const rootFolderName = options.rootFolderName || ROOT_FOLDER_NAME;
     if (options.downloadsFallback || options.createRootFolder !== false) {
@@ -303,6 +353,8 @@
     return candidate;
   }
 
+  // Reserves room for the suffix before joining, like uniquifyAssetFileName,
+  // so the suffix can never be trimmed off again.
   function appendFileNameSuffix(baseName, counter, maxLength) {
     const suffix = ` (${counter})`;
     const trimmedBase = trimPageFileBaseName(baseName, Math.max(1, maxLength - suffix.length)) || "Page";
@@ -387,13 +439,23 @@
     }, 0);
   }
 
+  // Spreadsheet apps run a cell that starts with one of these as a formula, even
+  // when it is quoted. Page titles and group names come from websites and the
+  // user, so every cell is neutralized with a leading apostrophe (OWASP advice).
+  const CSV_FORMULA_TRIGGER_PATTERN = /^[=+\-@\t\r]/;
+
   function formatCsvCell(value) {
-    const text = String(value ?? "");
+    let text = String(value ?? "");
+    if (CSV_FORMULA_TRIGGER_PATTERN.test(text)) {
+      text = `'${text}`;
+    }
     return `"${text.replace(/"/g, '""')}"`;
   }
 
   function cleanCsvPageTitle(value) {
-    return normalizeBooleanTitleText(repairMojibake(String(value || "")))
+    // Only repairs: the CSV records the title the browser showed, so wording and
+    // spacing are kept (no AND/OR or bracket/comma rewriting).
+    return repairMojibake(String(value || ""))
       .replace(/[\u201C\u201D\u201E\u201F]/g, "\"")
       .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
       .replace(/[\x00-\x1F\x7F]+/g, " ")
@@ -411,13 +473,6 @@
       .replace(/\u00e2\u20ac\u201d/g, "\u2014")
       .replace(/\u00e2\u20ac\u00a6/g, "\u2026")
       .replace(/\u00c2\u00a0/g, " ");
-  }
-
-  function normalizeBooleanTitleText(value) {
-    return String(value)
-      .replace(/\s*(\bAND\b|\bOR\b)\s*/g, " $1 ")
-      .replace(/\s+([),])/g, "$1")
-      .replace(/([(])\s+/g, "$1");
   }
 
   /**
@@ -501,6 +556,7 @@
     return sanitized || fallbackName;
   }
 
+  // Reserves room for the suffix before joining (see uniquifyAssetFileName).
   function appendGroupSuffix(baseName, groupId) {
     const suffix = `__group_${groupId}`;
     const maxBaseLength = Math.max(1, MAX_FOLDER_NAME_LENGTH - suffix.length);
@@ -516,6 +572,93 @@
 
   function isReservedWindowsName(name) {
     return /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i.test(name);
+  }
+
+  /*
+   * Asset file-name helpers, shared by HTML capture and the writer.
+   *
+   * page-serializer.js keeps its own copy because it is injected into the tab
+   * as one self-contained function. Keep both copies in sync; the e2e parity
+   * test in tests/e2e/page-serializer.spec.js checks they agree.
+   */
+
+  /** Split `name.ext` at the last dot; a leading dot is part of the base name. */
+  function splitFileName(fileName) {
+    const text = String(fileName);
+    const dotIndex = text.lastIndexOf(".");
+    if (dotIndex <= 0) {
+      return { baseName: text, extension: "" };
+    }
+
+    return { baseName: text.slice(0, dotIndex), extension: text.slice(dotIndex) };
+  }
+
+  /**
+   * Replace characters that are invalid in file names, drop leading dots and
+   * trailing dots/spaces, and suffix reserved Windows device names.
+   */
+  function sanitizeAssetFileName(fileName) {
+    const sanitized = String(fileName)
+      .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
+      .replace(/^\.+/g, "")
+      .replace(/[.\s]+$/g, "")
+      .trim();
+    return isReservedWindowsName(sanitized) ? `${sanitized}_asset` : sanitized;
+  }
+
+  /** Trim to `maxLength`, keeping an extension found in the last 16 characters. */
+  function trimAssetFileName(fileName, maxLength = MAX_ASSET_FILE_NAME_LENGTH) {
+    const text = String(fileName);
+    if (text.length <= maxLength) {
+      return text;
+    }
+
+    const dotIndex = text.lastIndexOf(".");
+    if (dotIndex > 0 && dotIndex > text.length - 16) {
+      const extension = text.slice(dotIndex);
+      return text
+        .slice(0, maxLength - extension.length)
+        .replace(/[.\s]+$/g, "") + extension;
+    }
+
+    return text.slice(0, maxLength).replace(/[.\s]+$/g, "");
+  }
+
+  /**
+   * Return a name not yet in `usedFileNames` (compared case-insensitively) by
+   * adding ` (n)` before the extension, and reserve it in the set.
+   *
+   * The base is trimmed to leave room for the suffix and the extension before
+   * they are joined. Trimming after joining could cut the suffix off again and
+   * loop forever on names near `maxLength`.
+   *
+   * @param {string} fileName
+   * @param {Set<string>} usedFileNames lower-cased names already taken
+   * @param {number=} maxLength
+   */
+  function uniquifyAssetFileName(fileName, usedFileNames, maxLength = MAX_ASSET_FILE_NAME_LENGTH) {
+    const trimmed = trimAssetFileName(fileName || "asset", maxLength) || "asset";
+    let { baseName, extension } = splitFileName(trimmed);
+    if (extension.length > 16) {
+      // Same rule as trimAssetFileName: a "dot" far from the end is not an extension.
+      baseName = trimmed;
+      extension = "";
+    }
+
+    let candidate = trimmed;
+    for (let counter = 1; usedFileNames.has(candidate.toLowerCase()); counter += 1) {
+      if (counter > MAX_UNIQUE_NAME_ATTEMPTS) {
+        throw new Error("Could not allocate a unique asset file name");
+      }
+
+      const suffix = ` (${counter})`;
+      const room = Math.max(1, maxLength - suffix.length - extension.length);
+      const base = baseName.slice(0, room).replace(/[.\s]+$/g, "") || "asset";
+      candidate = `${base}${suffix}${extension}`;
+    }
+
+    usedFileNames.add(candidate.toLowerCase());
+    return candidate;
   }
 
   function isSupportedTabUrl(url) {
@@ -564,6 +707,127 @@
     return mode === HTML_RELEVANT_ASSETS_MODE || mode === HTML_ALL_ASSETS_MODE;
   }
 
+  const PRIVATE_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home.arpa", ".corp"];
+
+  /**
+   * True for hostnames that point into a local or private network: localhost,
+   * single-label names (such as `intranet`), local-only suffixes, private and
+   * special IPv4 ranges, and IPv6 loopback, unique-local and link-local
+   * addresses (including IPv4-mapped forms).
+   *
+   * Known limit: a public name that *resolves* to a private address (DNS
+   * rebinding) can't be detected without DNS access. Chromium's Private
+   * Network Access protections cover part of that case.
+   *
+   * @param {string} hostname as `URL.hostname` gives it (IPv6 keeps brackets)
+   */
+  function isPrivateNetworkHost(hostname) {
+    const host = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (!host) {
+      return false;
+    }
+
+    if (host.includes(":")) {
+      return isPrivateIpv6(host);
+    }
+
+    const ipv4 = parseIpv4(host);
+    if (ipv4) {
+      return isPrivateIpv4(ipv4);
+    }
+
+    if (host === "localhost" || !host.includes(".")) {
+      return true;
+    }
+
+    return PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  }
+
+  /** @param {string} host */
+  function parseIpv4(host) {
+    const parts = host.split(".");
+    if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) {
+      return null;
+    }
+    const octets = parts.map(Number);
+    return octets.every((octet) => octet <= 255) ? octets : null;
+  }
+
+  /** @param {number[]} octets */
+  function isPrivateIpv4([a, b]) {
+    return a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127);
+  }
+
+  /** @param {string} host IPv6 without brackets */
+  function isPrivateIpv6(host) {
+    if (host === "::1" || host === "::") {
+      return true;
+    }
+
+    const mapped = /^::ffff:(.+)$/.exec(host);
+    if (mapped) {
+      const tail = mapped[1];
+      const dotted = parseIpv4(tail);
+      if (dotted) {
+        return isPrivateIpv4(dotted);
+      }
+      const hextets = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+      if (hextets) {
+        const high = parseInt(hextets[1], 16);
+        const low = parseInt(hextets[2], 16);
+        return isPrivateIpv4([high >> 8, high & 255, low >> 8, low & 255]);
+      }
+    }
+
+    const firstHextet = parseInt(host.split(":")[0] || "0", 16);
+    // fc00::/7 (unique local) and fe80::/10 (link local).
+    return (firstHextet & 0xfe00) === 0xfc00 || (firstHextet & 0xffc0) === 0xfe80;
+  }
+
+  /**
+   * Decide whether HTML capture may fetch an asset the page refers to, and
+   * with which credentials. The URL list comes from the page, which may be
+   * hostile, so TabPack must not act as a "confused deputy" for it:
+   * - cookies are sent only to the page's own origin;
+   * - a page on a public host can't make TabPack fetch private-network
+   *   addresses (a page that is itself on a private host can).
+   *
+   * @param {string} assetUrl absolute URL
+   * @param {string=} pageUrl the captured page's URL; unknown counts as public
+   * @returns {TabPackAssetFetchPolicy}
+   */
+  function getAssetFetchPolicy(assetUrl, pageUrl) {
+    let asset;
+    try {
+      asset = new URL(assetUrl);
+    } catch (_error) {
+      return { allowed: false, reason: "Skipped: not a valid URL" };
+    }
+
+    let page = null;
+    try {
+      page = pageUrl ? new URL(pageUrl) : null;
+    } catch (_error) {
+      page = null;
+    }
+
+    const pageIsPrivate = Boolean(page && isPrivateNetworkHost(page.hostname));
+    if (isPrivateNetworkHost(asset.hostname) && !pageIsPrivate) {
+      return { allowed: false, reason: "Skipped: page on a public site referenced a private-network address" };
+    }
+
+    return {
+      allowed: true,
+      credentials: page && page.origin === asset.origin ? "include" : "omit"
+    };
+  }
+
   function modeRequiresHostAccess(mode) {
     return isHtmlSnapshotMode(mode);
   }
@@ -576,6 +840,8 @@
     collectTabGroupIds,
     buildExportPlanFromTabs,
     applyModeAndPaths,
+    selectFilesKeepingPaths,
+    clonePlainData,
     buildPlannedRelativePath,
     buildRootRelativePath,
     generateCsvIndex,
@@ -586,13 +852,20 @@
     assignUniqueFolderNames,
     sanitizeFolderName,
     sanitizePageFileBaseName,
+    isReservedWindowsName,
+    splitFileName,
+    sanitizeAssetFileName,
+    trimAssetFileName,
+    uniquifyAssetFileName,
     isSupportedTabUrl,
     makeSelectionKey,
     isHtmlSnapshotMode,
     isHtmlLocalReferenceMode,
     isHtmlAssetMode,
     modeRequiresHostAccess,
-    getOptionalHostOrigins
+    getOptionalHostOrigins,
+    isPrivateNetworkHost,
+    getAssetFetchPolicy
   });
 
   root.TabPackExportHelpers = api;

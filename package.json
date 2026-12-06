@@ -1,7 +1,9 @@
 {
   "name": "tabpack",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
+  "author": "Lex",
+  "license": "MIT",
   "description": "Store packaging and validation scripts for the TabPack browser extension.",
   "type": "module",
   "scripts": {
@@ -10,6 +12,7 @@
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "node --test tests/unit/*.test.js",
     "test:e2e": "node scripts/run-playwright-tests.mjs",
+    "test:release": "node scripts/release-regression.mjs",
     "validate": "node scripts/validate-extension.mjs",
     "capture:store-assets": "node scripts/capture-store-assets.mjs",
     "build:edge": "node scripts/build-zip.mjs edge",

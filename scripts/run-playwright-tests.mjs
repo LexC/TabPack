@@ -1,5 +1,6 @@
 // @ts-check
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -11,9 +12,11 @@ if (process.platform === "linux" && hasWindowsTempPath(env)) {
   env.TEMP = "/tmp";
 }
 
-const npxCommand = process.platform === "win32" ? "npx.cmd" : "npx";
+// Run the Playwright CLI through the current Node binary. Spawning npx.cmd
+// directly fails on Windows (Node refuses to spawn .cmd files without a shell).
+const playwrightCli = createRequire(import.meta.url).resolve("@playwright/test/cli");
 const outputDirectory = env.PLAYWRIGHT_OUTPUT_DIR || path.join(env.TMPDIR || os.tmpdir(), "tabpack-playwright-results");
-const child = spawn(npxCommand, ["--no-install", "playwright", "test", "tests/e2e", `--output=${outputDirectory}`], {
+const child = spawn(process.execPath, [playwrightCli, "test", "tests/e2e", `--output=${outputDirectory}`, ...process.argv.slice(2)], {
   env,
   stdio: "inherit"
 });

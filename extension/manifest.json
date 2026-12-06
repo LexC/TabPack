@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "TabPack",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Save Tab Groups as Local Files. Export browser tab groups as HTML, MHTML, or CSV files.",
   "homepage_url": "https://github.com/LexC/TabPack",
+  "minimum_chrome_version": "98",
   "permissions": [
     "tabs",
     "tabGroups",
@@ -18,9 +19,6 @@
     "http://*/*",
     "https://*/*"
   ],
-  "background": {
-    "service_worker": "background/service-worker.js"
-  },
   "icons": {
     "16": "assets/icons/icon16.png",
     "32": "assets/icons/icon32.png",

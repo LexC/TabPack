@@ -11,3 +11,5 @@ Run these files for store-release confidence after automated tests pass.
 - `store-regression.md`: docs, privacy, and store packaging checks.
 
 Do not mark browser testing complete unless the unpacked extension has been loaded and tested in Microsoft Edge.
+
+`npm run test:release` automates most prompt-driven steps (see `docs/dev/testing.md`). It stubs the folder picker and permission prompts, so still click through the folder choice, permission prompts and one real export by hand.

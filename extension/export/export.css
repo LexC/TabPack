@@ -186,6 +186,12 @@ input[type="checkbox"] {
   gap: 7px;
 }
 
+/* Full-width buttons, stacked, like the rest of the output section. */
+.destination-buttons {
+  display: grid;
+  gap: 6px;
+}
+
 .output-section h3 {
   font-size: 14px;
   margin-bottom: 0;

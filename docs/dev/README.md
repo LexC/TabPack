@@ -13,6 +13,9 @@ verification workflow.
 - [Testing and Release Checks](testing.md): local commands, WSL notes, generated
   artifacts, and the release gate.
 
+Outside contributors start with the [Contributing Guide](../../CONTRIBUTING.md),
+which covers the one-time [Contributor License Agreement](../../CLA.md).
+
 ## Fast Path
 
 For most code changes:

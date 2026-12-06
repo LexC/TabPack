@@ -15,6 +15,9 @@
 - [ ] Confirm selected tabs write `N.html` plus matching `N_files/`.
 - [ ] Confirm stylesheet-internal `url(...)` and `@import` references may remain online URLs.
 - [ ] Enable Export report CSV and confirm `tab-groups.csv` contains only selected page rows.
+- [ ] On a page with a form, type into a text field, tick a checkbox, pick a select option, and type into a password field. Export and open the saved HTML: the text, checkbox and option are kept, and the password field is empty.
+- [ ] Export a page styled by a CSS-in-JS library (for example a React or web-component site) and a page with a chart drawn on a canvas. Confirm the saved HTML keeps the styling and shows the chart as an image.
+- [ ] Export a public page that references an image on another site and confirm it still saves. Check the progress log: a reference to a `localhost` or `192.168.x.x` address from a public page is reported as blocked, not fetched.
 
 ## HTML All Assets
 
@@ -39,6 +42,8 @@
 - [ ] Export `tab-groups.csv`.
 - [ ] Confirm `tab-groups.csv` includes selected pages only.
 - [ ] Confirm `tab-groups.csv` does not include `selected_for_export`, `skip_reason`, or `group_folder`.
+- [ ] Name a tab group `=1+1` (or open a page whose title starts with `=`) and export the CSV. Open it in a spreadsheet app and confirm the cell shows the text `=1+1`, not the result `2`.
+- [ ] Confirm a title such as `AND/OR guide ( draft )` appears in the CSV exactly as the browser shows it.
 
 ## Filename Modes
 
@@ -48,14 +53,19 @@
 - [ ] Export pages with duplicate, long, and invalid-character titles.
 - [ ] Confirm title filenames are sanitized, trimmed, and uniquified.
 - [ ] Confirm HTML asset folders use the same title base with `_files`.
+- [ ] In Page title filenames mode with HTML page + relevant assets, export a page whose title contains `#`, `%` and spaces (for example `C# Tips 100%`). Open the saved HTML from disk and confirm its images and styles load.
 
 ## Close And Retry
 
 - [ ] Enable Close tabs after successful export and confirm successfully exported source tabs close.
 - [ ] Confirm failed, deselected, skipped, and CSV-only tabs stay open.
+- [ ] With the Downloads fallback and closing on, make a download fail (for example, pause and cancel it in the browser's downloads list while the export waits). Confirm that tab stays open, its page is reported as failed, and Retry failed tabs becomes enabled.
+- [ ] Export a page with an asset that cannot be fetched (for example, an image URL that returns 404) with closing on. Confirm its tab stays open and the log says `Kept tab open for ...: N asset(s) could not be saved.`
 - [ ] Cause at least one page export failure and confirm Retry failed tabs becomes enabled after the run.
 - [ ] Click Retry failed tabs and confirm only failed page exports are attempted again.
 - [ ] Confirm retry does not write a new `tab-groups.csv` report.
+- [ ] Retry after a failure in the middle of a group: export a group of three tabs where the third fails (for example, close or discard it just before exporting), then click Retry failed tabs. Confirm the retry writes `3.html` (and `3_files/`), and leaves `1.html`, `2.html` and their folders untouched, in both Keep existing files and Overwrite modes.
+- [ ] Change the export mode, filename mode or Create TabPack folder after a failed run, then retry. Confirm the retry still writes to the path the failed run planned (the one in its CSV).
 
 ## Notes
 

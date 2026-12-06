@@ -43,7 +43,7 @@ backend, no analytics, no telemetry.
 ## Install Unpacked
 
 TabPack is a Manifest V3 extension for Chromium-based browsers such as
-Microsoft Edge and Google Chrome.
+Microsoft Edge and Google Chrome, version 98 or later.
 
 ```text
 edge://extensions
@@ -116,6 +116,13 @@ Issues, fixes, documentation improvements, and careful feature ideas are
 welcome. Please keep changes aligned with TabPack's core promise: local-first
 tab-group export with clear user control over what gets written and where.
 
+Read the [Contributing Guide](CONTRIBUTING.md) before opening a pull request.
+Pull requests need a one-time signature of the
+[Contributor License Agreement](CLA.md).
+
 ## License
 
 TabPack is free and open-source software released under the [MIT License](LICENSE).
+
+Copyright (c) 2026 Lex. "Lex" is the name TabPack is developed and published
+under.

@@ -18,11 +18,10 @@
   function createExportWriter(context) {
     const { state, elements, ExportHelpers } = context;
     const { ROOT_FOLDER_NAME, CSV_MODE, MHTML_MODE, CSV_FILE_NAME } = context.constants;
-    const { download, permissionsContains, permissionsRequest, removeTab } = context.browserApi;
+    const { download, waitForDownloadComplete, permissionsContains, permissionsRequest, removeTab } = context.browserApi;
     const getErrorMessage = context.getErrorMessage;
     const throwIfExportStopped = context.throwIfExportStopped;
     const isExportStopError = context.isExportStopError;
-    const buildPlannedRelativePath = context.buildPlannedRelativePath;
     const shouldExportCsvReport = context.shouldExportCsvReport;
     const getCsvSelectedRowCount = context.getCsvSelectedRowCount;
 
@@ -158,7 +157,7 @@
      */
     async function exportWithFileSystemAccess(plan, result, options = {}) {
       throwIfExportStopped();
-      const exportRootHandle = await getExportRootDirectory(state.selectedDirectoryHandle);
+      const exportRootHandle = await getExportRootDirectory(state.selectedDirectoryHandle, plan);
 
       if (plan.mode === CSV_MODE) {
         if (shouldIncludeCsvReport(options)) {
@@ -209,9 +208,9 @@
           }
 
           if (isHtmlSnapshotMode(plan.mode)) {
-            await exportHtmlSnapshotWithFileSystem(groupDirectoryHandle, group, file, plan.mode, result);
+            await exportHtmlSnapshotWithFileSystem(groupDirectoryHandle, group, file, plan, result);
           } else {
-            await exportSingleFileWithFileSystem(groupDirectoryHandle, group, file, plan.mode, result);
+            await exportSingleFileWithFileSystem(groupDirectoryHandle, group, file, plan, result);
           }
         }
       }
@@ -222,14 +221,18 @@
     }
 
     /** Save one non-HTML page artifact, currently MHTML, to the selected folder. */
-    async function exportSingleFileWithFileSystem(groupDirectoryHandle, group, file, mode, result) {
+    async function exportSingleFileWithFileSystem(groupDirectoryHandle, group, file, plan, result) {
+      const mode = plan.mode;
       try {
         throwIfExportStopped();
         const blob = await createSingleFileBlob(mode, group, file);
         throwIfExportStopped();
         const finalFileName = await resolveFileName(groupDirectoryHandle, file.fileName);
+        if (isOverwriteMode()) {
+          await removeExistingOutputs(groupDirectoryHandle, [finalFileName]);
+        }
         await writeBlobToDirectory(groupDirectoryHandle, finalFileName, blob);
-        const finalRelativePath = buildPlannedRelativePath(group.sanitizedFolderName, finalFileName);
+        const finalRelativePath = buildFinalRelativePath(plan, group.sanitizedFolderName, finalFileName);
 
         result.success += 1;
         recordPageResult(result, group, file, {
@@ -263,6 +266,9 @@
         const csvBlob = createCsvBlob(plan, result);
         throwIfExportStopped();
         const finalFileName = await resolveFileName(exportRootHandle, CSV_FILE_NAME);
+        if (isOverwriteMode()) {
+          await removeExistingOutputs(exportRootHandle, [finalFileName]);
+        }
         await writeBlobToDirectory(exportRootHandle, finalFileName, csvBlob);
 
         result.success += 1;
@@ -284,11 +290,19 @@
     /**
      * Capture and write one HTML snapshot.
      *
-     * Asset-folder modes reserve the final HTML filename and asset folder name
+     * Asset-folder modes settle the final HTML filename and asset folder name
      * together before capture so rewritten local references match the final
-     * directory layout.
+     * directory layout. Settling the names only reads the disk; in overwrite
+     * mode the existing outputs are deleted after a successful capture, so a
+     * failed or stopped capture never costs the user their previous export.
+     *
+     * Remaining gap: once the old outputs are deleted, a failed *write* (disk
+     * full, permission revoked mid-write) can still leave nothing behind. The
+     * File System Access API has no write-to-temporary-then-rename for
+     * directories, so that small window can't be closed here.
      */
-    async function exportHtmlSnapshotWithFileSystem(groupDirectoryHandle, group, file, mode, result) {
+    async function exportHtmlSnapshotWithFileSystem(groupDirectoryHandle, group, file, plan, result) {
+      const mode = plan.mode;
       const modeLabel = getHtmlModeLogLabel(mode);
       const usesAssetFolder = isHtmlAssetMode(mode);
 
@@ -299,8 +313,11 @@
           logMessage(`Capturing ${modeLabel} for ${group.sanitizedFolderName}/${finalFileName}.`, "progress");
           const htmlPackage = await createCompleteHtmlPackage(group, file, file.referenceAssetFolderName, mode);
           throwIfExportStopped();
+          if (isOverwriteMode()) {
+            await removeExistingOutputs(groupDirectoryHandle, [finalFileName]);
+          }
           await writeBlobToDirectory(groupDirectoryHandle, finalFileName, htmlPackage.htmlBlob);
-          const finalRelativePath = buildPlannedRelativePath(group.sanitizedFolderName, finalFileName);
+          const finalRelativePath = buildFinalRelativePath(plan, group.sanitizedFolderName, finalFileName);
 
           result.success += 1;
           recordPageResult(result, group, file, {
@@ -313,7 +330,7 @@
           markExportItemsComplete(result);
           logMessage(`Saved ${group.sanitizedFolderName}/${finalFileName}.`, "success");
           logAssetWarnings(htmlPackage.failures, [], group.sanitizedFolderName);
-          await closeSourceTabIfRequested(group, file);
+          await closeSourceTabIfRequested(group, file, { assetWarnings: htmlPackage.failures.length, path: finalRelativePath });
           return;
         }
 
@@ -321,10 +338,13 @@
         logMessage(`Capturing ${modeLabel} for ${group.sanitizedFolderName}/${outputNames.fileName}.`, "progress");
         const htmlPackage = await createCompleteHtmlPackage(group, file, outputNames.assetFolderName, mode);
         throwIfExportStopped();
+        if (isOverwriteMode()) {
+          await removeExistingOutputs(groupDirectoryHandle, [outputNames.fileName, outputNames.assetFolderName]);
+        }
         const writeFailures = await writeCompleteHtmlPackage(groupDirectoryHandle, outputNames, htmlPackage);
         const warningCount = htmlPackage.failures.length + writeFailures.length;
-        const finalRelativePath = buildPlannedRelativePath(group.sanitizedFolderName, outputNames.fileName);
-        const finalAssetFolderPath = buildPlannedRelativePath(group.sanitizedFolderName, `${outputNames.assetFolderName}/`);
+        const finalRelativePath = buildFinalRelativePath(plan, group.sanitizedFolderName, outputNames.fileName);
+        const finalAssetFolderPath = buildFinalRelativePath(plan, group.sanitizedFolderName, `${outputNames.assetFolderName}/`);
 
         result.success += 1;
         result.assetWarnings += warningCount;
@@ -338,7 +358,7 @@
         markExportItemsComplete(result);
         logMessage(`Saved ${group.sanitizedFolderName}/${outputNames.fileName} and ${group.sanitizedFolderName}/${outputNames.assetFolderName}/.`, "success");
         logAssetWarnings(htmlPackage.failures, writeFailures, `${group.sanitizedFolderName}/${outputNames.assetFolderName}`);
-        await closeSourceTabIfRequested(group, file);
+        await closeSourceTabIfRequested(group, file, { assetWarnings: warningCount, path: finalRelativePath });
       } catch (error) {
         if (isExportStopError(error)) {
           throw error;
@@ -355,9 +375,14 @@
       }
     }
 
-    /** Return either the selected folder or the configured `TabPack/` child. */
-    async function getExportRootDirectory(selectedDirectoryHandle) {
-      if (!elements.createRootFolder.checked) {
+    /**
+     * Return either the selected folder or the `TabPack/` child, as recorded on
+     * the plan (not the live checkbox), so a retry writes where its run did.
+     * @param {FileSystemDirectoryHandle} selectedDirectoryHandle
+     * @param {TabPackExportPlan} plan
+     */
+    async function getExportRootDirectory(selectedDirectoryHandle, plan) {
+      if (plan.createRootFolder === false) {
         return selectedDirectoryHandle;
       }
 
@@ -367,18 +392,38 @@
     }
 
     /**
+     * The path of a written file relative to the selected folder, using the
+     * plan's root-folder setting.
+     * @param {TabPackExportPlan} plan
+     * @param {string} groupFolderName
+     * @param {string} fileName
+     */
+    function buildFinalRelativePath(plan, groupFolderName, fileName) {
+      return ExportHelpers.buildPlannedRelativePath(groupFolderName, fileName, {
+        rootFolderName: ROOT_FOLDER_NAME,
+        createRootFolder: plan.createRootFolder !== false,
+        downloadsFallback: false
+      });
+    }
+
+    function isOverwriteMode() {
+      return elements.conflictBehavior.value === "overwrite";
+    }
+
+    /**
      * Resolve a single file conflict according to the selected conflict mode.
-     * `overwrite` removes either a file or folder with the requested name; the
-     * default mode keeps existing files by suffixing the new name.
+     * This only reads the disk. `overwrite` keeps the requested name (the
+     * caller deletes the old entry with `removeExistingOutputs` once it has
+     * something to write); the default mode keeps existing files by suffixing
+     * the new name.
      */
     async function resolveFileName(directoryHandle, requestedFileName) {
       throwIfExportStopped();
-      if (elements.conflictBehavior.value === "overwrite") {
-        await removeEntryIfExists(directoryHandle, requestedFileName);
+      if (isOverwriteMode()) {
         return requestedFileName;
       }
 
-      const { baseName, extension } = splitFileName(requestedFileName);
+      const { baseName, extension } = ExportHelpers.splitFileName(requestedFileName);
       let candidate = requestedFileName;
       let counter = 1;
 
@@ -395,13 +440,13 @@
      * Resolve the HTML file name and asset folder name as a coupled pair.
      *
      * This prevents `1.html` from being uniquified independently of `1_files/`,
-     * which would otherwise produce broken local asset references.
+     * which would otherwise produce broken local asset references. Like
+     * `resolveFileName`, it only reads the disk; in overwrite mode the planned
+     * names are final and nothing is touched.
      */
     async function resolveCompleteOutputNames(directoryHandle, file) {
       throwIfExportStopped();
-      if (elements.conflictBehavior.value === "overwrite") {
-        await removeEntryIfExists(directoryHandle, file.fileName);
-        await removeEntryIfExists(directoryHandle, file.assetFolderName);
+      if (isOverwriteMode()) {
         return {
           fileName: file.fileName,
           assetFolderName: file.assetFolderName
@@ -429,21 +474,6 @@
 
         counter += 1;
       }
-    }
-
-    function splitFileName(fileName) {
-      const dotIndex = fileName.lastIndexOf(".");
-      if (dotIndex <= 0) {
-        return {
-          baseName: fileName,
-          extension: ""
-        };
-      }
-
-      return {
-        baseName: fileName.slice(0, dotIndex),
-        extension: fileName.slice(dotIndex)
-      };
     }
 
     /**
@@ -483,6 +513,19 @@
         }
 
         throw error;
+      }
+    }
+
+    /**
+     * Overwrite mode: delete the existing files or folders an output is about
+     * to replace. Call it only once there is something to write in their place.
+     * @param {FileSystemDirectoryHandle} directoryHandle
+     * @param {string[]} entryNames
+     */
+    async function removeExistingOutputs(directoryHandle, entryNames) {
+      throwIfExportStopped();
+      for (const entryName of entryNames) {
+        await removeEntryIfExists(directoryHandle, entryName);
       }
     }
 
@@ -601,24 +644,37 @@
       }
     }
 
+    /**
+     * With "Close tabs after export" on, a fallback page counts as saved only
+     * once the browser confirms its downloads finished; otherwise downloads
+     * are only queued, as before, and nothing waits on them.
+     */
+    function shouldConfirmDownloads() {
+      return Boolean(elements.closeTabsAfterExport && elements.closeTabsAfterExport.checked);
+    }
+
     async function exportSingleFileWithDownloadsFallback(group, file, mode, result) {
       try {
         throwIfExportStopped();
         const blob = await createSingleFileBlob(mode, group, file);
         throwIfExportStopped();
         const filename = `${ROOT_FOLDER_NAME}/${group.sanitizedFolderName}/${file.fileName}`;
-        await downloadBlob(blob, filename);
+        const confirm = shouldConfirmDownloads();
+        const downloadId = await downloadBlob(blob, filename, { confirmLater: confirm });
+        if (confirm) {
+          await confirmDownloads([downloadId]);
+        }
 
         result.success += 1;
         recordPageResult(result, group, file, {
-          status: "queued",
+          status: confirm ? "saved" : "queued",
           requestedRelativePath: filename,
           finalRelativePath: filename
         });
         setCounter(elements.successCount, result.success);
         markExportItemsComplete(result);
-        logMessage(`Queued fallback download ${filename}.`, "success");
-        await closeSourceTabIfRequested(group, file);
+        logMessage(confirm ? `Saved fallback download ${filename}.` : `Queued fallback download ${filename}.`, "success");
+        await closeSourceTabIfRequested(group, file, { assetWarnings: 0, path: filename });
       } catch (error) {
         if (isExportStopError(error)) {
           throw error;
@@ -665,11 +721,13 @@
      *
      * Asset downloads are queued one-by-one because the downloads API has no
      * directory handle. Failed asset downloads become warnings; the HTML download
-     * can still be useful.
+     * can still be useful. When downloads are confirmed (closing tabs is on), a
+     * failed HTML download fails the page, so it can be retried.
      */
     async function exportHtmlSnapshotWithDownloadsFallback(group, file, mode, result) {
       const modeLabel = getHtmlModeLogLabel(mode);
       const usesAssetFolder = isHtmlAssetMode(mode);
+      const confirm = shouldConfirmDownloads();
 
       try {
         throwIfExportStopped();
@@ -680,14 +738,39 @@
         const htmlPackage = await createCompleteHtmlPackage(group, file, referenceAssetFolderName, mode);
         throwIfExportStopped();
         const htmlFilename = `${ROOT_FOLDER_NAME}/${group.sanitizedFolderName}/${file.fileName}`;
-        await downloadBlob(htmlPackage.htmlBlob, htmlFilename);
+        const htmlDownloadId = await downloadBlob(htmlPackage.htmlBlob, htmlFilename, { confirmLater: confirm });
+        /** @type {Array<{ downloadId: number, asset: TabPackHtmlAsset }>} */
+        const assetDownloads = [];
 
         if (usesAssetFolder) {
           for (const asset of htmlPackage.assets) {
             throwIfExportStopped();
             const assetFilename = `${ROOT_FOLDER_NAME}/${group.sanitizedFolderName}/${file.assetFolderName}/${asset.fileName}`;
             try {
-              await downloadBlob(asset.blob, assetFilename);
+              assetDownloads.push({
+                downloadId: await downloadBlob(asset.blob, assetFilename, { confirmLater: confirm }),
+                asset
+              });
+            } catch (error) {
+              if (isExportStopError(error)) {
+                throw error;
+              }
+
+              htmlPackage.failures.push({
+                url: asset.url,
+                fileName: asset.fileName,
+                error: getErrorMessage(error)
+              });
+            }
+          }
+        }
+
+        if (confirm) {
+          // Throws (failing the page) when the HTML itself did not save.
+          await confirmDownloads([htmlDownloadId]);
+          for (const { downloadId, asset } of assetDownloads) {
+            try {
+              await confirmDownloads([downloadId]);
             } catch (error) {
               if (isExportStopError(error)) {
                 throw error;
@@ -705,7 +788,7 @@
         result.success += 1;
         result.assetWarnings += htmlPackage.failures.length;
         recordPageResult(result, group, file, {
-          status: "queued",
+          status: confirm ? "saved" : "queued",
           requestedRelativePath: htmlFilename,
           finalRelativePath: htmlFilename,
           finalAssetFolderPath: usesAssetFolder
@@ -715,13 +798,14 @@
         });
         setCounter(elements.successCount, result.success);
         markExportItemsComplete(result);
+        const verb = confirm ? "Saved" : "Queued";
         if (usesAssetFolder) {
-          logMessage(`Queued fallback downloads for ${htmlFilename} and ${file.assetFolderName}/.`, "success");
+          logMessage(`${verb} fallback downloads for ${htmlFilename} and ${file.assetFolderName}/.`, "success");
           logAssetWarnings(htmlPackage.failures, [], `${group.sanitizedFolderName}/${file.assetFolderName}`);
         } else {
-          logMessage(`Queued fallback download ${htmlFilename}.`, "success");
+          logMessage(`${verb} fallback download ${htmlFilename}.`, "success");
         }
-        await closeSourceTabIfRequested(group, file);
+        await closeSourceTabIfRequested(group, file, { assetWarnings: htmlPackage.failures.length, path: htmlFilename });
       } catch (error) {
         if (isExportStopError(error)) {
           throw error;
@@ -739,14 +823,78 @@
       }
     }
 
-    async function downloadBlob(blob, filename) {
+    /**
+     * Queue a Blob download and return its download ID.
+     *
+     * With `confirmLater`, the blob URL stays alive until `confirmDownloads`
+     * sees the download finish. Otherwise nobody waits for it, and the URL is
+     * revoked after a long safety delay (a download queued behind many others
+     * may start late, which a short fixed delay used to break).
+     *
+     * @param {Blob} blob
+     * @param {string} filename
+     * @param {{ confirmLater?: boolean }=} options
+     */
+    async function downloadBlob(blob, filename, options = {}) {
       throwIfExportStopped();
       const objectUrl = URL.createObjectURL(blob);
+      let downloadId;
 
       try {
-        await downloadBlobUrl(objectUrl, filename);
+        downloadId = await downloadBlobUrl(objectUrl, filename);
+      } catch (error) {
+        // The download never started, so nothing still needs the URL.
+        URL.revokeObjectURL(objectUrl);
+        throw error;
+      }
+
+      if (options.confirmLater) {
+        pendingDownloadUrls.set(downloadId, objectUrl);
+      } else {
+        revokeObjectUrlLater(objectUrl);
+      }
+      return downloadId;
+    }
+
+    /** @type {Map<number, string>} download ID -> blob URL kept for it */
+    const pendingDownloadUrls = new Map();
+    const UNWATCHED_DOWNLOAD_URL_LIFETIME_MS = 10 * 60 * 1000;
+    const DOWNLOAD_CONFIRM_TIMEOUT_MS = 10 * 60 * 1000;
+
+    /** @param {string} objectUrl */
+    function revokeObjectUrlLater(objectUrl) {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), UNWATCHED_DOWNLOAD_URL_LIFETIME_MS);
+    }
+
+    /**
+     * Wait until the browser reports each download complete; reject on the
+     * first one that is interrupted, times out, or is stopped. Each blob URL is
+     * revoked once its download is done; a URL whose download was not seen to
+     * finish is revoked after the safety delay instead.
+     *
+     * @param {number[]} downloadIds
+     */
+    async function confirmDownloads(downloadIds) {
+      try {
+        for (const downloadId of downloadIds) {
+          await waitForDownloadComplete(downloadId, {
+            timeoutMs: DOWNLOAD_CONFIRM_TIMEOUT_MS,
+            signal: state.exportAbortController ? state.exportAbortController.signal : null
+          });
+          const objectUrl = pendingDownloadUrls.get(downloadId);
+          if (objectUrl) {
+            pendingDownloadUrls.delete(downloadId);
+            URL.revokeObjectURL(objectUrl);
+          }
+        }
       } finally {
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+        for (const downloadId of downloadIds) {
+          const objectUrl = pendingDownloadUrls.get(downloadId);
+          if (objectUrl) {
+            pendingDownloadUrls.delete(downloadId);
+            revokeObjectUrlLater(objectUrl);
+          }
+        }
       }
     }
 
@@ -816,8 +964,25 @@
       return options.includeCsvReport !== false && shouldExportCsvReport();
     }
 
-    async function closeSourceTabIfRequested(group, file) {
+    /**
+     * Close the page's source tab when the user asked for it. Callers only
+     * get here once the output is confirmed written. A page with asset
+     * warnings keeps its tab: the saved copy is incomplete, and the open tab
+     * is the only full copy.
+     *
+     * @param {TabPackExportGroup} group
+     * @param {TabPackExportFile} file
+     * @param {{ assetWarnings?: number, path?: string }=} details
+     */
+    async function closeSourceTabIfRequested(group, file, details = {}) {
       if (!elements.closeTabsAfterExport || !elements.closeTabsAfterExport.checked) {
+        return;
+      }
+
+      const assetWarnings = details.assetWarnings || 0;
+      if (assetWarnings > 0) {
+        const path = details.path || `${group.sanitizedFolderName}/${file.fileName}`;
+        logMessage(`Kept tab open for ${path}: ${assetWarnings} asset(s) could not be saved.`, "warning");
         return;
       }
 

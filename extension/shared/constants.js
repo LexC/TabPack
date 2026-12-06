@@ -18,6 +18,13 @@
     HTML_ASSET_ALL: "all",
     CSV_FILE_NAME: "tab-groups.csv",
     TITLE_FILENAME_LIMIT: 80,
-    RUN_SERIALIZER_IN_TAB_MESSAGE: "TabPack.runSerializerInTab"
+    // All-assets and relevant-assets limits, per captured page. Assets past a
+    // limit keep their online URL and are logged as asset warnings.
+    MAX_ASSETS_PER_PAGE: 500,
+    MAX_ASSET_BYTES: 50 * 1024 * 1024,
+    MAX_PAGE_ASSET_BYTES: 300 * 1024 * 1024,
+    MAX_CSS_NESTING_DEPTH: 8,
+    // Leaf assets (images, fonts, media, scripts) downloaded at once per page.
+    ASSET_FETCH_CONCURRENCY: 6
   });
 })(globalThis);

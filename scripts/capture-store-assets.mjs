@@ -122,17 +122,20 @@ function getFixtureTitle(pathname) {
 }
 
 async function getExtensionId(context) {
-  let [serviceWorker] = context.serviceWorkers();
-  if (!serviceWorker) {
-    serviceWorker = await context.waitForEvent("serviceworker");
+  // TabPack has no background service worker, so read the ID of the only
+  // loaded extension from the extensions page (Playwright CSS pierces its
+  // shadow DOM).
+  const page = await context.newPage();
+  try {
+    await page.goto("chrome://extensions/");
+    const extensionId = await page.locator("extensions-item").first().getAttribute("id", { timeout: 15000 });
+    if (!extensionId || !/^[a-p]{32}$/.test(extensionId)) {
+      throw new Error(`Could not resolve the loaded extension ID (got ${extensionId}).`);
+    }
+    return extensionId;
+  } finally {
+    await page.close();
   }
-
-  const extensionId = serviceWorker.url().split("/")[2];
-  if (!extensionId) {
-    throw new Error("Could not resolve the loaded extension ID.");
-  }
-
-  return extensionId;
 }
 
 async function prepareGroupedTabs(context, extensionId, baseUrl) {

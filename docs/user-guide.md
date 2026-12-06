@@ -6,6 +6,8 @@ browser window as local files.
 
 ## Install
 
+TabPack needs Microsoft Edge or Google Chrome 98 or later.
+
 1. Clone or download this repository.
 2. Open `edge://extensions` in Edge or `chrome://extensions` in Chrome.
 3. Enable **Developer mode**.
@@ -86,8 +88,11 @@ imperfect archives on complex or restricted pages.
 - Collapsed tab groups are included when their tabs exist in the current window.
 
 CSV exports include export timestamp, export mode, group order, group name,
-group ID, selected order, tab order, tab index, tab ID, cleaned page title, page
-URL, file path, and asset folder path.
+group ID, selected order, tab order, tab index, tab ID, page title, page URL,
+file path, and asset folder path. The page title is the title as the browser
+shows it, with encoding glitches repaired, curly quotes straightened and line
+breaks collapsed to spaces. Cells that start with `=`, `+`, `-` or
+`@` are prefixed with `'` so spreadsheet apps don't run them as formulas.
 
 ## Destination Folders
 
@@ -103,8 +108,12 @@ written directly inside the selected folder.
 TabPack remembers export mode, filename mode, report CSV preference,
 filename-conflict behavior, fallback preference, and the root-folder checkbox
 with extension local storage. When the browser allows it, TabPack also remembers
-the selected output folder handle. If write permission is no longer granted when
-TabPack opens, choose the folder again.
+the selected output folder handle. Browsers often expire write access between
+sessions. When that happens, TabPack says the saved folder needs access again
+and shows **Restore access** next to **Choose folder**. One click asks the
+browser for access to that same folder, so you don't have to find it again. If
+the browser blocks access, or you'd rather use another folder, click **Choose
+folder**.
 
 If `window.showDirectoryPicker()` is unavailable, blocked, or write permission
 is denied, TabPack shows a clearly labeled fallback option. The fallback writes
@@ -157,9 +166,16 @@ HTML asset modes create paired folders:
 ```
 
 Enable **Close tabs after successful export** to close only source tabs whose
-page export succeeds. Failed, deselected, skipped, and CSV-only tabs stay open.
+files are confirmed written. With the Downloads fallback, TabPack then waits for
+the browser to report each download (the page and its assets) as finished
+before it closes the tab, so exports take a little longer; with closing off,
+downloads are only queued. A page with asset warnings keeps its tab open, since
+the saved copy is incomplete and the open tab is the only full copy; the
+progress log says why. Failed, deselected, skipped, and CSV-only tabs stay open.
 If page exports fail, **Retry failed tabs** retries only those failed page rows
-from the most recent run without rescanning.
+from the most recent run without rescanning. A retry writes each page to the
+exact path the failed run planned for it, with that run's mode and folder
+settings, even if you changed the options since.
 
 MHTML mode writes:
 
@@ -189,10 +205,15 @@ TabPack is designed to stay local.
 - No telemetry.
 - No login.
 - No export-time refetch of the page URL itself.
+- HTML exports include text typed into visible form fields, except passwords,
+  payment card fields and one-time codes.
 
 HTML asset modes fetch asset URLs referenced by the already-open page so
 TabPack can write local `N_files/` folders. Those asset requests may contact the
-sites and CDNs already referenced by the page.
+sites and CDNs already referenced by the page. They send cookies only to the
+page's own site; assets on other sites are fetched without cookies. Pages on
+public sites can't make TabPack fetch local-network addresses such as
+`localhost` or `192.168.x.x`.
 
 See the [Privacy Policy](../PRIVACY.md) for the full policy text.
 
@@ -211,18 +232,21 @@ exports.
 | Optional `downloads` | Requested at runtime only when using the explicit `Downloads/TabPack/` fallback. |
 | Optional `http://*/*`, `https://*/*` | Requested at runtime for HTML export modes so TabPack can serialize selected web pages and fetch referenced assets. |
 
-HTML export uses the standard `scripting` API when the browser exposes it to the
-export page. If that API is unavailable there, TabPack asks its background
-service worker to run the same serializer in each exported HTTP/HTTPS tab. CSV
-and MHTML modes do not request optional HTTP/HTTPS host access. Selected-folder
+HTML export runs its serializer in each exported HTTP/HTTPS tab through the
+standard `scripting` API. TabPack has no background service worker. CSV and
+MHTML modes do not request optional HTTP/HTTPS host access. Selected-folder
 exports do not request the optional `downloads` permission.
 
 ## Known Limitations
 
 - HTML snapshot and asset modes are best-effort.
-- Dynamic resources, protected assets, canvas content, service-worker state,
-  cross-origin frames, late-loaded data, or blocked requests may not be
-  captured.
+- HTML modes save what the page currently shows where they can: styles added
+  by scripts, the text typed into form fields, checkbox and select choices,
+  canvas drawings (as images) and open shadow DOM. Password fields, payment
+  card fields and one-time codes are never saved.
+- Dynamic resources, protected assets, canvases drawn with images from other
+  sites, WebGL canvases, closed shadow DOM, service-worker state, cross-origin
+  frames, late-loaded data, or blocked requests may not be captured.
 - If some assets fail, the `.html` file is still written and the progress log
   reports asset warnings.
 - CSV mode is an index only; it does not save page content.
@@ -249,11 +273,22 @@ exports do not request the optional `downloads` permission.
   permission so TabPack can serialize selected pages.
 - If an HTML asset mode reports asset warnings, inspect the exported `N_files/`
   folder and retry with MHTML mode for a single-file archive.
-- If HTML export says the background serializer is unavailable, reload the
-  unpacked extension from the browser extensions page, approve any new
-  permissions, and reopen TabPack.
-- If HTML export says a script execution API is unavailable, reload the unpacked
-  extension from the browser extensions page, approve any new permissions, and
-  reopen TabPack.
+- If asset warnings say an asset was **skipped**, TabPack hit one of its
+  per-page limits. These keep a runaway page from filling memory or disk:
+  at most 500 assets per page, 50 MB per asset and 300 MB of assets per page,
+  and stylesheet `@import` / `url(...)` chains are followed at most 8 levels
+  deep in the all-assets mode. Skipped assets keep their online URL, so the
+  saved page still loads them when you are online. MHTML mode has no such
+  limits.
+- If an asset from another site stays an online reference with an HTTP 401 or
+  403 warning, it probably needs a login. TabPack sends cookies only to the
+  page's own site, so such assets (rare) aren't saved locally. MHTML mode
+  captures them through the browser itself.
+- If a warning says a page on a public site referenced a private-network
+  address, the page pointed at something on your local network (such as
+  `localhost` or a router address). TabPack skips those on purpose.
+- If HTML export says it needs the scripting API, reload the unpacked extension
+  from the browser extensions page, approve any new permissions, and reopen
+  TabPack.
 - If MHTML capture fails for some pages, retry with an HTML mode or export a CSV
   index.

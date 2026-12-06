@@ -37,6 +37,7 @@
   const state = {
     selectedDirectoryHandle: null,
     selectedDirectoryWritable: false,
+    rememberedDirectoryHandle: null,
     exportPlan: null,
     skippedTabs: [],
     isExporting: false,
@@ -68,7 +69,6 @@
     isDownloadsFallbackSelected,
     shouldExportCsvReport,
     getCsvSelectedRowCount,
-    buildPlannedRelativePath,
     throwIfExportStopped,
     isExportStopError,
     getErrorMessage,
@@ -143,6 +143,7 @@
     elements.retryFailedButton = getButtonElement("retryFailedButton");
     elements.stopExportButton = getButtonElement("stopExportButton");
     elements.chooseFolderButton = getButtonElement("chooseFolderButton");
+    elements.restoreFolderButton = getButtonElement("restoreFolderButton");
     elements.selectedFolderText = getElement("selectedFolderText");
     elements.createRootFolder = getInputElement("createRootFolder");
     elements.fallbackPanel = getElement("fallbackPanel");
@@ -182,6 +183,7 @@
     elements.retryFailedButton.addEventListener("click", retryFailedTabs);
     elements.stopExportButton.addEventListener("click", stopExport);
     elements.chooseFolderButton.addEventListener("click", destination.chooseOutputFolder);
+    elements.restoreFolderButton.addEventListener("click", destination.restoreFolderAccess);
     elements.createRootFolder.addEventListener("change", () => {
       saveExportPreferences();
       refreshPlanDisplay();
@@ -509,16 +511,21 @@
     });
   }
 
+  /**
+   * Retry the failed tabs of the latest run with that run's own plan: the same
+   * mode, file names, asset folders and root-folder setting. Options changed
+   * in the UI since then don't apply, so a retried page lands exactly where
+   * the first run (and its CSV) said it would.
+   */
   async function retryFailedTabs() {
-    if (!state.exportPlan || state.exportPlan.totalEligibleTabs === 0) {
-      renderer.logMessage("Retry is unavailable until grouped tabs have been scanned.", "warning");
+    const planSnapshot = getLatestPlanSnapshot();
+    if (!planSnapshot || planSnapshot.totalEligibleTabs === 0) {
+      renderer.logMessage("Retry is unavailable until grouped tabs have been scanned and exported.", "warning");
       renderer.updateExportAvailability();
       return;
     }
 
-    applyModeAndPaths(state.exportPlan);
-
-    if (state.exportPlan.mode === CSV_MODE) {
+    if (planSnapshot.mode === CSV_MODE) {
       renderer.logMessage("Retry failed tabs is only available for page export modes.", "warning");
       renderer.updateExportAvailability();
       return;
@@ -531,19 +538,32 @@
       return;
     }
 
-    const retryPlan = buildRetryPlan(failedSelectionKeys);
+    if (Boolean(planSnapshot.downloadsFallback) !== isDownloadsFallbackSelected()) {
+      const destinationNow = isDownloadsFallbackSelected() ? `Downloads/${ROOT_FOLDER_NAME}/ fallback` : "selected output folder";
+      renderer.logMessage(`The failed run used a different destination. This retry writes to the ${destinationNow}, the destination selected now.`, "warning");
+    }
+
+    const retryPlan = buildRetryPlan(planSnapshot, failedSelectionKeys);
     await runExport(retryPlan, {
       includeCsvReport: false,
-      retry: true
+      retry: true,
+      planSnapshot
     });
   }
 
   /**
    * Run either a normal export or a failed-tab retry through the same lifecycle.
    * Retry plans are temporary and do not mutate the preview selection.
+   *
+   * @param {TabPackExportPlan} plan
+   * @param {{ includeCsvReport?: boolean, retry?: boolean, planSnapshot?: TabPackExportPlan }} options
    */
   async function runExport(plan, options = {}) {
     const includeCsvReport = options.includeCsvReport !== false;
+    // Keep a copy of the plan this run writes (a retry keeps the original
+    // run's copy), so later retries reuse its paths even if the preview's
+    // plan is changed in the meantime.
+    const planSnapshot = options.planSnapshot || ExportHelpers.clonePlainData(plan);
 
     try {
       await writer.ensureOptionalPermissionsForExport(plan, {
@@ -580,7 +600,8 @@
         includeCsvReport
       }),
       progressUnit: "item",
-      pageResults: []
+      pageResults: [],
+      planSnapshot
     };
     renderer.resetExportProgress(result.totalItems, result.progressUnit);
 
@@ -639,26 +660,19 @@
     }
   }
 
-  function buildRetryPlan(failedSelectionKeys) {
-    const sourcePlan = state.exportPlan;
-    if (!sourcePlan) {
-      throw new Error("Cannot build a retry plan before scanning grouped tabs.");
-    }
+  /**
+   * Select only the failed files of the original plan, keeping their paths.
+   * No `applyModeAndPaths` here: that would renumber the selected files.
+   */
+  function buildRetryPlan(planSnapshot, failedSelectionKeys) {
+    return ExportHelpers.selectFilesKeepingPaths(planSnapshot, failedSelectionKeys);
+  }
 
-    const retryPlan = {
-      ...sourcePlan,
-      groups: sourcePlan.groups.map((group) => ({
-        ...group,
-        files: group.files.map((file) => ({
-          ...file,
-          selected: failedSelectionKeys.has(file.selectionKey)
-        }))
-      })),
-      skippedTabs: [...sourcePlan.skippedTabs]
-    };
-
-    ExportHelpers.applyModeAndPaths(retryPlan, getPathOptions());
-    return retryPlan;
+  /** @returns {TabPackExportPlan | null} */
+  function getLatestPlanSnapshot() {
+    return state.latestExportResult && state.latestExportResult.planSnapshot
+      ? state.latestExportResult.planSnapshot
+      : null;
   }
 
   function hasRetryableFailedTabs() {
@@ -667,19 +681,22 @@
 
   function getRetryableFailedSelectionKeys() {
     const failedSelectionKeys = getLatestFailedPageSelectionKeys();
-    if (!state.exportPlan || state.exportPlan.mode === CSV_MODE || failedSelectionKeys.size === 0) {
+    const planSnapshot = getLatestPlanSnapshot();
+    if (!planSnapshot || planSnapshot.mode === CSV_MODE || failedSelectionKeys.size === 0) {
       return new Set();
     }
 
-    const currentSelectionKeys = new Set();
-    for (const group of state.exportPlan.groups) {
+    const plannedSelectionKeys = new Set();
+    for (const group of planSnapshot.groups) {
       for (const file of group.files) {
-        currentSelectionKeys.add(file.selectionKey);
+        if (file.fileName) {
+          plannedSelectionKeys.add(file.selectionKey);
+        }
       }
     }
 
     return new Set(Array.from(failedSelectionKeys).filter((selectionKey) => {
-      return currentSelectionKeys.has(selectionKey);
+      return plannedSelectionKeys.has(selectionKey);
     }));
   }
 
@@ -730,10 +747,6 @@
       downloadsFallback: isDownloadsFallbackSelected(),
       noGroupId: NO_GROUP_ID
     };
-  }
-
-  function buildPlannedRelativePath(groupFolderName, fileName) {
-    return ExportHelpers.buildPlannedRelativePath(groupFolderName, fileName, getPathOptions());
   }
 
   function getSelectedMode() {

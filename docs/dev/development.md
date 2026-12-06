@@ -1,8 +1,9 @@
 # TabPack Developer Guide
 
 TabPack is a plain Manifest V3 extension. Runtime files are loaded directly by
-Chrome/Edge with script tags or `importScripts`; there is no bundler and no
-compiled output for extension code.
+Chrome/Edge with script tags; there is no bundler and no compiled output for
+extension code. There is no background context (no service worker): the popup
+and the export page do all the work.
 
 ## Runtime Architecture
 
@@ -12,23 +13,31 @@ compiled output for extension code.
   callback-style `chrome.*` APIs directly.
 - `extension/shared/export-helpers.js` contains pure export planning, filename,
   path, CSV, and tab-eligibility logic. Keep browser, DOM, and filesystem side
-  effects out of this file so it stays easy to unit test.
+  effects out of this file so it stays easy to unit test. It is the single home
+  of the asset file-name helpers (`sanitizeAssetFileName`, `trimAssetFileName`,
+  `uniquifyAssetFileName`) and of the asset fetch policy
+  (`getAssetFetchPolicy`, `isPrivateNetworkHost`).
 - `extension/popup/` is the small summary surface that opens the export page.
-- `extension/background/service-worker.js` handles background serializer fallback
-  messages for browsers that cannot execute the serializer from the export page.
 - `extension/export/export.js` is the export page entrypoint. It owns page state,
   bootstrapping, preferences, scanning, and high-level export orchestration.
 - `extension/export/export-renderer.js` owns preview, skipped-tab rendering,
   progress, counters, and log output.
 - `extension/export/export-destination.js` owns folder selection, remembered
-  directory handles, File System Access permission checks, and Downloads fallback
-  visibility.
+  directory handles (including the **Restore access** flow), File System Access
+  permission checks, and Downloads fallback visibility. The folder-handle store
+  defaults to IndexedDB; tests inject `context.directoryStore` instead.
 - `extension/export/export-writer.js` owns selected-folder writes, Downloads
   fallback downloads, conflict handling, CSV blobs, and export result records.
 - `extension/export/html-capture.js` owns HTML serialization, asset fetching,
-  stylesheet URL rewriting, MHTML capture, and asset warning reporting.
+  stylesheet URL rewriting, MHTML capture, and asset warning reporting. It runs
+  the serializer only through `chrome.scripting.executeScript`. Asset fetches
+  follow the fetch policy (cookies only for the page's own origin, no
+  private-network fetches from public pages), the per-page limits in
+  `constants.js`, and a small concurrency pool for leaf assets.
 - `extension/export/page-serializer.js` is injected into exported pages. It must
   stay self-contained because the browser serializes the function body into tabs.
+  It keeps its own copy of the asset file-name helpers; the e2e parity test
+  fails if that copy drifts from `export-helpers.js`.
 
 ## Script Load Order
 
@@ -60,6 +69,8 @@ factory globals so the entrypoint can compose them without a build step.
 - Add comments where they explain browser-extension constraints or non-obvious
   failure handling. Avoid comments that restate obvious assignments.
 - Keep permissions minimal and document any permission change in README.
+- `manifest.json` declares `minimum_chrome_version`. If you use a browser API
+  newer than that version, raise it and note why in the changelog.
 - Do not commit generated `node_modules/`, `dist/*.zip`, Playwright reports, or
   `test-results/`.
 
