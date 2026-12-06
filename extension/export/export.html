@@ -4,148 +4,179 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TabPack Export</title>
+    <script src="../shared/theme.js"></script>
+    <link rel="stylesheet" href="../shared/tokens.css">
     <link rel="stylesheet" href="export.css">
   </head>
   <body>
-    <main>
-      <header>
-        <div>
-          <h1>TabPack</h1>
-          <p>Save Tab Groups as Local Files</p>
+    <header class="page-header">
+      <div class="page-header-inner">
+        <div class="title-block">
+          <img class="app-icon" src="../assets/icons/icon48.png" alt="" width="40" height="40">
+          <div>
+            <h1 class="brand"><span class="brand-stripe" aria-hidden="true"></span>TabPack</h1>
+            <p class="tagline">Save tab groups as local files</p>
+          </div>
         </div>
-        <div class="row">
+        <div class="header-actions">
           <button id="scanButton" type="button" disabled>Scan grouped tabs</button>
+          <button id="retryFailedButton" type="button" class="hidden" disabled>Retry failed tabs</button>
           <button id="exportButton" class="primary" type="button" disabled>Export grouped tabs</button>
-          <button id="retryFailedButton" type="button" disabled>Retry failed tabs</button>
-          <button id="stopExportButton" class="danger" type="button" disabled>Stop export</button>
+          <button id="stopExportButton" class="danger hidden" type="button" disabled>Stop export</button>
+          <span class="header-divider" aria-hidden="true"></span>
+          <div class="segmented theme-switch" role="group" aria-label="Colour theme">
+            <button type="button" data-theme-value="light" aria-pressed="false" aria-label="Light theme" title="Light theme">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+              </svg>
+            </button>
+            <button type="button" data-theme-value="dark" aria-pressed="false" aria-label="Dark theme" title="Dark theme">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>
+              </svg>
+            </button>
+            <button type="button" data-theme-value="system" aria-pressed="true" aria-label="Use system theme" title="Use system theme">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                <path d="M8 21h8M12 17v4"></path>
+              </svg>
+            </button>
+          </div>
         </div>
-      </header>
+      </div>
+    </header>
 
+    <main>
       <div class="layout">
-        <section class="panel stack" aria-labelledby="controlsHeading">
-          <h2 id="controlsHeading">Export Settings</h2>
+        <section class="panel settings" aria-labelledby="controlsHeading">
+          <h2 id="controlsHeading">Export settings</h2>
 
-          <fieldset>
-            <legend>Export mode</legend>
-            <div class="stack">
-              <label>
+          <fieldset class="settings-group">
+            <legend class="eyebrow">Export mode</legend>
+            <div class="mode-options">
+              <label class="mode-option">
                 <input type="radio" name="exportMode" value="html">
-                HTML page, online assets (.html)
+                <span class="mode-name">HTML, online assets</span>
+                <span class="mode-format">.html</span>
               </label>
-              <label>
+              <label class="mode-option">
                 <input type="radio" name="exportMode" value="html-local">
-                HTML page, local asset paths (.html)
+                <span class="mode-name">HTML, local asset paths</span>
+                <span class="mode-format">.html</span>
               </label>
-              <label>
+              <label class="mode-option">
                 <input type="radio" name="exportMode" value="html-relevant" checked>
-                HTML page + relevant assets (.html + _files)
+                <span class="mode-name">HTML + relevant assets</span>
+                <span class="mode-format">.html + _files</span>
               </label>
-              <label>
+              <label class="mode-option">
                 <input type="radio" name="exportMode" value="html-all">
-                HTML page + all assets (.html + _files)
+                <span class="mode-name">HTML + all assets</span>
+                <span class="mode-format">.html + _files</span>
               </label>
-              <label>
+              <label class="mode-option">
                 <input type="radio" name="exportMode" value="mhtml">
-                MHTML page archives (.mhtml)
+                <span class="mode-name">MHTML archive</span>
+                <span class="mode-format">.mhtml</span>
               </label>
-              <label>
+              <label class="mode-option">
                 <input type="radio" name="exportMode" value="csv">
-                CSV page index (.csv)
+                <span class="mode-name">CSV page index</span>
+                <span class="mode-format">.csv</span>
               </label>
             </div>
           </fieldset>
 
-          <fieldset class="output-fieldset">
-            <legend>Output</legend>
-            <div class="output-stack">
-              <div class="output-section">
-                <h3>Destination</h3>
-                <div class="destination-buttons">
-                  <button id="chooseFolderButton" type="button">Choose folder</button>
-                  <button id="restoreFolderButton" type="button" class="hidden">Restore access</button>
-                </div>
-                <p id="selectedFolderText" class="status">No output folder selected.</p>
-                <label>
-                  <input id="createRootFolder" type="checkbox" checked>
-                  Create TabPack folder
-                </label>
-                <div id="fallbackPanel" class="status warning hidden">
-                  <p id="fallbackMessage">Selected-folder export is unavailable.</p>
-                  <label>
-                    <input id="useDownloadsFallback" type="checkbox">
-                    Use fallback export to Downloads/TabPack
-                  </label>
-                </div>
-              </div>
+          <section class="settings-group" aria-labelledby="reportHeading">
+            <h3 id="reportHeading" class="eyebrow">Report</h3>
+            <label class="check" id="exportReportCsvLabel">
+              <input id="exportReportCsv" type="checkbox" aria-describedby="reportCsvNote">
+              Also save a report CSV
+            </label>
+            <p id="reportCsvNote" class="field-note hidden">Always on in CSV page index mode: the CSV is the export.</p>
+          </section>
 
-              <div class="output-section">
-                <h3>Report</h3>
-                <label>
-                  <input id="exportReportCsv" type="checkbox">
-                  Export report CSV
-                </label>
-              </div>
-
-              <div class="output-section">
-                <h3>Filenames</h3>
-                <input id="filenameMode" type="hidden" value="numbered">
-                <div class="button-group" role="group" aria-label="Filename mode">
-                  <button type="button" data-filename-mode-value="numbered" aria-pressed="true">Numbered filenames</button>
-                  <button type="button" data-filename-mode-value="title" aria-pressed="false">Page title filenames</button>
-                </div>
-                <label>
-                  <input id="preserveOriginalNumbers" type="checkbox">
-                  Keep original scan numbers
-                </label>
-              </div>
-
-              <div class="output-section">
-                <h3>Existing files</h3>
-                <input id="conflictBehavior" type="hidden" value="uniquify">
-                <div class="button-group" role="group" aria-label="Filename conflict behavior">
-                  <button type="button" data-conflict-value="uniquify" aria-pressed="true">Uniquify existing files</button>
-                  <button type="button" data-conflict-value="overwrite" aria-pressed="false">Overwrite existing files</button>
-                </div>
-              </div>
-
-              <div class="output-section">
-                <h3>After export</h3>
-                <label>
-                  <input id="closeTabsAfterExport" type="checkbox">
-                  Close tabs after successful export
-                </label>
+          <section class="settings-group" aria-labelledby="destinationHeading">
+            <h3 id="destinationHeading" class="eyebrow">Destination</h3>
+            <div class="destination-chip">
+              <p id="selectedFolderText" class="status">No output folder selected.</p>
+              <div class="destination-actions">
+                <button id="restoreFolderButton" type="button" class="hidden">Restore access</button>
+                <button id="chooseFolderButton" type="button">Choose folder</button>
               </div>
             </div>
-          </fieldset>
-
-          <section aria-labelledby="summaryHeading">
-            <h2 id="summaryHeading">Summary</h2>
-            <div class="counters" aria-live="polite">
-              <div class="counter">
-                <strong id="eligibleCount">0</strong>
-                <span>Eligible</span>
-              </div>
-              <div class="counter">
-                <strong id="selectedCount">0</strong>
-                <span>Selected</span>
-              </div>
-              <div class="counter">
-                <strong id="skippedCount">0</strong>
-                <span>Skipped</span>
-              </div>
-              <div class="counter">
-                <strong id="successCount">0</strong>
-                <span>Success</span>
-              </div>
-              <div class="counter">
-                <strong id="failureCount">0</strong>
-                <span>Failed</span>
-              </div>
+            <label class="check">
+              <input id="createRootFolder" type="checkbox" checked>
+              Create TabPack folder
+            </label>
+            <div id="fallbackPanel" class="callout warning hidden">
+              <p id="fallbackMessage">Selected-folder export is unavailable.</p>
+              <label class="check">
+                <input id="useDownloadsFallback" type="checkbox">
+                Use fallback export to Downloads/TabPack
+              </label>
             </div>
+          </section>
+
+          <section class="settings-group" aria-labelledby="filenamesHeading">
+            <h3 id="filenamesHeading" class="eyebrow">Filenames</h3>
+            <input id="filenameMode" type="hidden" value="numbered">
+            <div class="segmented" role="group" aria-label="Filename mode">
+              <button type="button" data-filename-mode-value="numbered" aria-pressed="true">Numbers</button>
+              <button type="button" data-filename-mode-value="title" aria-pressed="false">Page titles</button>
+            </div>
+            <label class="check">
+              <input id="preserveOriginalNumbers" type="checkbox">
+              Keep original scan numbers
+            </label>
+          </section>
+
+          <section class="settings-group" aria-labelledby="existingHeading">
+            <h3 id="existingHeading" class="eyebrow">Existing files</h3>
+            <input id="conflictBehavior" type="hidden" value="uniquify">
+            <div class="segmented" role="group" aria-label="Filename conflict behavior">
+              <button type="button" data-conflict-value="uniquify" aria-pressed="true">Keep both</button>
+              <button type="button" data-conflict-value="overwrite" aria-pressed="false">Overwrite</button>
+            </div>
+          </section>
+
+          <section class="settings-group" aria-labelledby="afterHeading">
+            <h3 id="afterHeading" class="eyebrow">After export</h3>
+            <label class="check">
+              <input id="closeTabsAfterExport" type="checkbox">
+              Close tabs after successful export
+            </label>
           </section>
         </section>
 
-        <section class="stack">
+        <div class="column">
+          <section class="summary-strip" aria-labelledby="summaryHeading">
+            <h2 id="summaryHeading" class="visually-hidden">Summary</h2>
+            <div class="stats" aria-live="polite">
+              <div class="stat">
+                <strong id="eligibleCount">0</strong>
+                <span class="eyebrow">Eligible</span>
+              </div>
+              <div class="stat">
+                <strong id="selectedCount">0</strong>
+                <span class="eyebrow">Selected</span>
+              </div>
+              <div class="stat">
+                <strong id="skippedCount">0</strong>
+                <span class="eyebrow">Skipped</span>
+              </div>
+              <div class="stat stat-success">
+                <strong id="successCount">0</strong>
+                <span class="eyebrow">Saved</span>
+              </div>
+              <div class="stat stat-failure">
+                <strong id="failureCount">0</strong>
+                <span class="eyebrow">Failed</span>
+              </div>
+            </div>
+          </section>
+
           <section class="panel" aria-labelledby="previewHeading">
             <h2 id="previewHeading">Preview</h2>
             <div id="preview" class="preview">
@@ -154,17 +185,17 @@
           </section>
 
           <details class="panel skipped-panel" id="skippedDetails">
-            <summary id="skippedHeading">Skipped Tabs <span id="skippedSummaryText">(0)</span></summary>
+            <summary id="skippedHeading">Skipped tabs <span id="skippedSummaryText">(0)</span></summary>
             <div id="skippedTabs">
               <p class="muted">No skipped tabs yet.</p>
             </div>
           </details>
 
           <section class="panel" aria-labelledby="logHeading">
-            <h2 id="logHeading">Progress Log</h2>
-            <div id="exportProgressPanel" class="export-progress" role="group" aria-labelledby="exportProgressLabel">
+            <h2 id="logHeading">Progress log</h2>
+            <div id="exportProgressPanel" class="export-progress idle" role="group" aria-labelledby="exportProgressLabel">
               <div class="export-progress-header">
-                <span id="exportProgressLabel">Export progress</span>
+                <span id="exportProgressLabel" class="eyebrow">Export progress</span>
                 <strong id="exportProgressPercent">0%</strong>
               </div>
               <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Export progress">
@@ -176,15 +207,17 @@
               <div id="progressLog" class="log-list"></div>
             </div>
           </section>
-        </section>
+        </div>
       </div>
-      <footer class="source-footnote">
+
+      <footer class="page-footer">
         <a href="https://github.com/LexC/TabPack" target="_blank" rel="noopener noreferrer">
           <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
             <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.62 7.62 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"></path>
           </svg>
           <span>Source code</span>
         </a>
+        <span class="lex-mark">A project by <span class="brand"><span class="brand-stripe" aria-hidden="true"></span>Lex<span class="brand-dot" aria-hidden="true">.</span></span></span>
       </footer>
     </main>
 

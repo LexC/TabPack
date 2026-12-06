@@ -24,11 +24,27 @@ TabPack needs Microsoft Edge or Google Chrome 98 or later.
 6. Click **Scan grouped tabs**.
 7. Review the preview, deselect any groups or tabs you do not want, and inspect
    skipped tabs.
-8. Click **Export grouped tabs**.
+8. Click the Export button. After a scan it shows how many tabs are selected,
+   for example **Export 3 tabs**.
 
-During a long export, click **Stop export** to stop before the next queued page
-begins. In-flight browser operations and asset fetches are stopped when the
+While an export runs, **Stop export** takes the Export button's place. Click it
+to stop before the next queued page begins. In-flight browser operations and asset fetches are stopped when the
 browser allows it.
+
+When an export ends, the pages it saved are unselected in the preview, so the
+tabs still selected are the ones left to do. To save failed pages, use **Retry
+failed tabs**: it keeps their planned file names, while exporting again
+renumbers the remaining selected tabs. Scan again to select every tab.
+
+In the progress log, each page starts below a dashed divider, and a green
+**DONE** badge marks each page that was saved.
+
+## Theme
+
+The three buttons at the top right of the export page (sun, moon and monitor)
+choose a **Light**, **Dark** or **System** theme. **System**, the default,
+follows your operating system and switches when it does. The popup uses the
+same choice. The choice is saved in the extension's local browser storage.
 
 ## Example Output
 
@@ -55,16 +71,17 @@ option is enabled, TabPack writes `tab-groups.csv` at the export root.
 
 | Mode | Output | Best For |
 | --- | --- | --- |
-| HTML page, online assets | `1.html` | Lightweight page snapshots that may still load live web assets when opened online. |
-| HTML page, local asset paths | `1.html` | Comparing root HTML against asset-folder modes. References point at local folders, but asset folders are not created. |
-| HTML page + relevant assets | `1.html` + `1_files/` | The default mode. Saves direct page resources such as scripts, stylesheets, images, icons, media, frames, and `srcset` entries. |
-| HTML page + all assets | `1.html` + `1_files/` | A deeper archive that also follows stylesheet `url(...)` and `@import` references recursively. May save many files on large sites. |
-| MHTML page archives | `1.mhtml` | Single-file page archives using Chromium's official `chrome.pageCapture.saveAsMHTML` API. |
+| HTML, online assets | `1.html` | Lightweight page snapshots that may still load live web assets when opened online. |
+| HTML, local asset paths | `1.html` | Comparing root HTML against asset-folder modes. References point at local folders, but asset folders are not created. |
+| HTML + relevant assets | `1.html` + `1_files/` | The default mode. Saves direct page resources such as scripts, stylesheets, images, icons, media, frames, and `srcset` entries. |
+| HTML + all assets | `1.html` + `1_files/` | A deeper archive that also follows stylesheet `url(...)` and `@import` references recursively. May save many files on large sites. |
+| MHTML archive | `1.mhtml` | Single-file page archives using Chromium's official `chrome.pageCapture.saveAsMHTML` API. |
 | CSV page index | `tab-groups.csv` | A selected-page index without saving page content. |
 
-The checkbox **Export report CSV** controls whether `tab-groups.csv` is written.
-It is off by default. CSV page index mode requires that checkbox because the CSV
-is the export output.
+The checkbox **Also save a report CSV** controls whether `tab-groups.csv` is written.
+It is off by default. In CSV page index mode the checkbox is always on and
+locked, because the CSV is the export output; your own setting comes back when
+you choose another mode.
 
 In the relevant-assets mode, stylesheet-internal `url(...)` and `@import`
 references are kept as absolute web URLs instead of being followed recursively.
@@ -99,7 +116,7 @@ breaks collapsed to spaces. Cells that start with `=`, `+`, `-` or
 The main export flow uses the File System Access API. Click **Choose folder**
 and grant read/write access to the folder where TabPack should write files.
 Browsers expose the selected folder name to the extension, but not the full
-absolute path.
+absolute path. Once a folder is in use, the button reads **Change folder**.
 
 The checkbox **Create TabPack folder** is enabled by default. When enabled,
 group folders are created inside `TabPack/`. When disabled, group folders are
@@ -147,7 +164,8 @@ Enable **Keep original scan numbers** to preserve the numbering shown at scan
 time. If the first tab is deselected, the next selected tab can remain `2.html`
 instead of becoming `1.html`.
 
-The filename mode can also use page titles. Title filenames are sanitized for
+Under **Filenames**, choose **Page titles** instead of **Numbers** to name files
+after page titles. Title filenames are sanitized for
 Windows compatibility, trimmed to 80 characters before the extension, and
 uniquified inside each group:
 
@@ -172,8 +190,8 @@ before it closes the tab, so exports take a little longer; with closing off,
 downloads are only queued. A page with asset warnings keeps its tab open, since
 the saved copy is incomplete and the open tab is the only full copy; the
 progress log says why. Failed, deselected, skipped, and CSV-only tabs stay open.
-If page exports fail, **Retry failed tabs** retries only those failed page rows
-from the most recent run without rescanning. A retry writes each page to the
+If page exports fail, **Retry failed tabs** appears, with the number of failed
+pages in brackets. It retries only those failed page rows from the most recent run without rescanning. A retry writes each page to the
 exact path the failed run planned for it, with that run's mode and folder
 settings, even if you changed the options since.
 
@@ -191,9 +209,10 @@ CSV mode writes the selected-page index instead of page content:
 tab-groups.csv
 ```
 
-By default, existing files are not overwritten. If `1.html` or `1_files/`
-already exists, TabPack writes `1 (1).html` and `1 (1)_files/`. An overwrite
-mode is available in the export screen, but it is not the default.
+Under **Existing files**, **Keep both** is the default: existing files are not
+overwritten. If `1.html` or `1_files/` already exists, TabPack writes
+`1 (1).html` and `1 (1)_files/`. Choose **Overwrite** to replace existing files
+instead.
 
 ## Privacy
 
@@ -260,10 +279,9 @@ exports do not request the optional `downloads` permission.
 
 ## Troubleshooting
 
-- If **Export grouped tabs** is disabled, scan grouped tabs and choose an output
+- If the Export button is disabled, scan grouped tabs and choose an output
   folder first.
 - If every tab is deselected, select at least one tab before exporting.
-- If CSV page index export is disabled, enable **Export report CSV**.
 - If folder selection is canceled, click **Choose folder** again.
 - If write permission is denied, choose the folder again or select another
   folder.

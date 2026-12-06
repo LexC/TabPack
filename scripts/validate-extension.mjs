@@ -24,6 +24,8 @@ const expectedFiles = [
   "export/export.js",
   "export/page-serializer.js",
   "shared/constants.js",
+  "shared/theme.js",
+  "shared/tokens.css",
   "shared/browser-api.js",
   "shared/export-helpers.js",
   "assets/icons/icon16.png",

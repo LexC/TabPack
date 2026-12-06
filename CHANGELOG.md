@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Added
+
+- Choose a light, dark or system theme from the export page header. The popup follows the same choice.
+
+### Changed
+
+- New look in the Lex brand colours (navy and cyan), with a dark theme and a matching light theme. The store screenshots and promo images use the new design.
+- The Export button is the only solid button and shows how many tabs are selected, for example **Export 3 tabs**. **Stop export** takes its place while an export runs, and **Retry failed tabs** appears only after a run with failures, with the count.
+- The summary counters sit above the preview. **Success** is now **Saved**.
+- The preview shows each tab as a card: the title, then its file path, CSV row or status.
+- Shorter labels: **Keep both** / **Overwrite** for existing files, **Numbers** / **Page titles** for filenames, and **Also save a report CSV**. Export modes show their file type next to the name.
+- The destination box shows the folder and its button together; the button reads **Change folder** once a folder is chosen.
+- The popup says which tabs will be skipped in a plain sentence, leaving out zero counts. It no longer shows the icon.
+- When an export ends, the pages it saved are unselected in the preview, so what is still selected is what is left to do.
+- The progress log starts each page below a divider, and the **DONE** badge is green.
+- Clearer contrast in both themes: disabled buttons are a flat grey instead of a dimmed colour, the selected filename, existing-files, theme and export mode options have a visible ring, and cards stand out more from the page. The main button is teal in light mode (cyan in dark), secondary buttons have a cyan outline in dark mode, option switches use rounded pills, and **Choose folder** / **Change folder** is a raised button inside the destination box.
+- **Report** comes before **Destination**. In CSV page index mode, **Also save a report CSV** is checked and locked, since the CSV is the export; your own setting comes back in other modes.
+
+### Fixed
+
+- Preview checkboxes are no longer cut off at the edge at 125% display scaling.
+
 ### Security
 
 - Password fields are no longer saved when a site copies the typed password into the field's HTML, or when "show password" turned the field into a text field.

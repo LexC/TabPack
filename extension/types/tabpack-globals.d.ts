@@ -174,6 +174,8 @@ interface TabPackExportElements {
   fallbackMessage?: HTMLElement;
   useDownloadsFallback?: HTMLInputElement;
   exportReportCsv?: HTMLInputElement;
+  exportReportCsvLabel?: HTMLElement;
+  reportCsvNote?: HTMLElement;
   filenameMode?: HTMLInputElement;
   filenameModeButtons?: HTMLButtonElement[];
   preserveOriginalNumbers?: HTMLInputElement;
@@ -257,7 +259,7 @@ interface TabPackExportRendererApi {
   resetExportProgress(totalItems: number, unit: string): void;
   markExportItemsComplete(result: TabPackExportResult, count?: number): void;
   finishExportProgress(result: TabPackExportResult, state: string): void;
-  logMessage(message: string, level?: TabPackLogLevel): void;
+  logMessage(message: string, level?: TabPackLogLevel, options?: { taskStart?: boolean }): void;
 }
 
 interface TabPackDirectoryStore {
@@ -310,7 +312,7 @@ interface TabPackExportContext {
   refreshPlanDisplay(): void;
   applyModeAndPaths(plan: TabPackExportPlan): void;
   saveExportPreferences(): void;
-  hasRetryableFailedTabs(): boolean;
+  getRetryableFailedTabCount(): number;
   /** Overrides the IndexedDB folder-handle store (tests). */
   directoryStore?: TabPackDirectoryStore;
   renderer: TabPackExportRendererApi | null;
@@ -323,6 +325,13 @@ interface TabPackFactory<TApi> {
   create(context: TabPackExportContext): TApi;
 }
 
+/** Light / Dark / System theme choice, from shared/theme.js. */
+interface TabPackThemeApi {
+  getChoice(): string;
+  setChoice(choice: string): void;
+}
+
+declare var TabPackTheme: TabPackThemeApi;
 declare var TabPackConstants: TabPackConstantsApi;
 declare var TabPackBrowserApi: TabPackBrowserApi;
 declare var TabPackExportHelpers: TabPackExportHelpersApi;

@@ -267,7 +267,7 @@ export function createFakeContext(overrides = {}) {
     refreshPlanDisplay() {},
     applyModeAndPaths: (/** @type {any} */ plan) => ExportHelpers.applyModeAndPaths(plan, getPathOptions()),
     saveExportPreferences() {},
-    hasRetryableFailedTabs: () => false,
+    getRetryableFailedTabCount: () => 0,
     renderer,
     destination: null,
     htmlCapture: null,

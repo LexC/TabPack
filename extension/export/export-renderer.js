@@ -22,14 +22,15 @@
     const getCsvSelectedRowCount = context.getCsvSelectedRowCount;
     const isDownloadsFallbackSelected = context.isDownloadsFallbackSelected;
     const refreshPlanDisplay = context.refreshPlanDisplay;
-    const hasRetryableFailedTabs = context.hasRetryableFailedTabs;
+    const getRetryableFailedTabCount = context.getRetryableFailedTabCount;
 
     /**
      * Rebuild the full preview from the current plan.
      *
      * The preview is intentionally regenerated instead of patched in place so
      * selection changes, mode changes, and destination changes all flow through
-     * one rendering path.
+     * one rendering path. Each tab is a card row: bold title, then one muted
+     * line with its planned path (or CSV row, or status).
      */
     function renderPreview() {
       elements.preview.textContent = "";
@@ -40,45 +41,14 @@
       }
 
       const fragment = document.createDocumentFragment();
-      const destination = document.createElement("p");
-      destination.className = "muted";
-      destination.textContent = isDownloadsFallbackSelected()
-        ? `Base destination: Downloads/${ROOT_FOLDER_NAME}/ fallback`
-        : elements.createRootFolder.checked
-          ? `Base destination: selected folder/${ROOT_FOLDER_NAME}/`
-          : "Base destination: selected folder/";
-      fragment.append(destination);
-
-      const reportBlock = document.createElement("div");
-      reportBlock.className = "group-preview";
-
-      const reportHeading = document.createElement("h3");
-      reportHeading.textContent = "Report CSV";
-      reportBlock.append(reportHeading);
-
-      const reportFields = document.createElement("div");
-      reportFields.className = "preview-fields";
-      if (shouldExportCsvReport()) {
-        appendPreviewField(reportFields, "CSV file", state.exportPlan.csvRelativePath, {
-          path: true
-        });
-        appendPreviewField(reportFields, "CSV rows", `${getCsvSelectedRowCount(state.exportPlan)} selected page row(s)`);
-      } else {
-        appendPreviewField(reportFields, "Status", "Not exported", {
-          note: true
-        });
-        if (state.exportPlan.mode === CSV_MODE) {
-          appendPreviewField(reportFields, "CSV mode", "Enable Export report CSV before exporting", {
-            note: true
-          });
-        }
-      }
-      reportBlock.append(reportFields);
-      fragment.append(reportBlock);
+      fragment.append(createDestinationSummary());
 
       for (const group of state.exportPlan.groups) {
-        const groupBlock = document.createElement("div");
+        const groupBlock = document.createElement("section");
         groupBlock.className = "group-preview";
+
+        const header = document.createElement("div");
+        header.className = "group-header";
 
         const groupSelection = getGroupSelectionState(group);
         const groupLabel = document.createElement("label");
@@ -93,29 +63,31 @@
           setGroupSelection(group.groupId, groupCheckbox.checked);
         });
 
-        const groupTitle = document.createElement("span");
-        groupTitle.className = "group-title";
-
         const heading = document.createElement("h3");
         heading.textContent = group.originalTitle;
-        groupTitle.append(heading);
+
+        groupLabel.append(groupCheckbox, heading);
+
+        const meta = document.createElement("span");
+        meta.className = "group-meta";
 
         const selectionSummary = document.createElement("span");
         selectionSummary.className = "selection-summary";
         selectionSummary.textContent = `${group.selectedCount} of ${group.files.length} selected`;
-        groupTitle.append(selectionSummary);
+        meta.append(selectionSummary);
 
         if (group.originalTitle !== group.sanitizedFolderName) {
           const outputFolder = document.createElement("span");
           outputFolder.className = "selection-summary";
-          outputFolder.textContent = `Output folder: ${group.sanitizedFolderName}`;
-          groupTitle.append(outputFolder);
+          outputFolder.textContent = `Folder: ${group.sanitizedFolderName}`;
+          meta.append(outputFolder);
         }
 
-        groupLabel.append(groupCheckbox, groupTitle);
-        groupBlock.append(groupLabel);
+        header.append(groupLabel, meta);
+        groupBlock.append(header);
 
         const list = document.createElement("ul");
+        list.className = "tab-list";
         for (const file of group.files) {
           const item = document.createElement("li");
           if (!file.selected) {
@@ -136,50 +108,13 @@
           const body = document.createElement("span");
           body.className = "tab-preview-body";
 
-          const fields = document.createElement("span");
-          fields.className = "preview-fields";
-          appendPreviewField(fields, "Title", file.title);
+          const title = document.createElement("span");
+          title.className = "tab-title";
+          title.textContent = file.title;
+          body.append(title, createTabDetail(file));
 
-          if (state.exportPlan.mode === CSV_MODE) {
-            if (file.selected) {
-              appendPreviewField(fields, "CSV row", shouldExportCsvReport() ? "Included" : "Not exported");
-              appendPreviewField(fields, "Selected order", String(file.selectedOrderInGroup));
-            } else {
-              appendPreviewField(fields, "Status", "Not selected", {
-                note: true
-              });
-            }
-          } else {
-            if (file.selected) {
-              appendPreviewField(fields, "File", file.plannedRelativePath, {
-                path: true
-              });
-            } else {
-              appendPreviewField(fields, "Status", "Not selected", {
-                note: true
-              });
-            }
-
-            if (file.plannedAssetFolderPath) {
-              appendPreviewField(fields, "Assets", `${file.plannedAssetFolderPath} (${getAssetFolderPreviewLabel(state.exportPlan.mode)})`, {
-                path: true
-              });
-            }
-
-            if (file.plannedReferenceAssetFolderPath) {
-              appendPreviewField(fields, "Assets", file.plannedReferenceAssetFolderPath, {
-                path: true
-              });
-              appendPreviewField(fields, "Note", "Folder is referenced only; assets are not downloaded", {
-                note: true
-              });
-            }
-          }
-
-          body.append(fields);
           tabLabel.append(checkbox, body);
           item.append(tabLabel);
-
           list.append(item);
         }
 
@@ -190,24 +125,82 @@
       elements.preview.append(fragment);
     }
 
-    /** Append a label/value pair to the compact preview field layout. */
-    function appendPreviewField(container, label, value, options = {}) {
-      const field = document.createElement("span");
-      field.className = "preview-field";
+    /**
+     * One muted line above the groups: where files go, and the report CSV.
+     */
+    function createDestinationSummary() {
+      const summary = document.createElement("p");
+      summary.className = "preview-destination";
 
-      const labelElement = document.createElement("span");
-      labelElement.className = "preview-label";
-      labelElement.textContent = `${label}:`;
+      const base = isDownloadsFallbackSelected()
+        ? `Downloads/${ROOT_FOLDER_NAME}/`
+        : elements.createRootFolder.checked
+          ? `selected folder/${ROOT_FOLDER_NAME}/`
+          : "selected folder/";
 
-      const valueElement = document.createElement("span");
-      valueElement.className = options.note ? "preview-value preview-note" : "preview-value";
-      if (options.path) {
-        valueElement.classList.add("path");
+      const basePath = document.createElement("span");
+      basePath.className = "path";
+      basePath.textContent = base;
+      summary.append("Saving to ", basePath);
+      if (isDownloadsFallbackSelected()) {
+        summary.append(" (fallback)");
       }
-      valueElement.textContent = value;
 
-      field.append(labelElement, valueElement);
-      container.append(field);
+      if (shouldExportCsvReport()) {
+        const reportPath = document.createElement("span");
+        reportPath.className = "path";
+        reportPath.textContent = state.exportPlan.csvRelativePath;
+        const rowCount = getCsvSelectedRowCount(state.exportPlan);
+        summary.append(" \u00B7 report: ", reportPath, ` (${rowCount} row${rowCount === 1 ? "" : "s"})`);
+      } else {
+        summary.append(" \u00B7 no report CSV");
+      }
+
+      return summary;
+    }
+
+    /**
+     * The second line of a tab card. The full asset folder text stays
+     * available in a tooltip.
+     */
+    function createTabDetail(file) {
+      const detail = document.createElement("span");
+      detail.className = "tab-detail";
+
+      if (!file.selected) {
+        detail.classList.add("note");
+        detail.textContent = "Not selected";
+        return detail;
+      }
+
+      if (state.exportPlan.mode === CSV_MODE) {
+        detail.textContent = `Row ${file.selectedOrderInGroup} in ${state.exportPlan.csvRelativePath}`;
+        return detail;
+      }
+
+      const filePath = document.createElement("span");
+      filePath.className = "path";
+      filePath.textContent = file.plannedRelativePath;
+      detail.append(filePath);
+
+      const assetFolder = file.plannedAssetFolderPath || file.plannedReferenceAssetFolderPath;
+      if (assetFolder) {
+        const assets = document.createElement("span");
+        assets.className = "path";
+        assets.textContent = getLastPathSegment(assetFolder);
+        detail.append(" \u00B7 ", assets);
+        detail.title = file.plannedAssetFolderPath
+          ? `${file.plannedAssetFolderPath} (${getAssetFolderPreviewLabel(state.exportPlan.mode)})`
+          : `${file.plannedReferenceAssetFolderPath} (referenced only; assets are not downloaded)`;
+      }
+
+      return detail;
+    }
+
+    function getLastPathSegment(folderPath) {
+      const trimmed = String(folderPath).replace(/\/+$/, "");
+      const segment = trimmed.slice(trimmed.lastIndexOf("/") + 1);
+      return `${segment}/`;
     }
 
     /** Calculate checkbox state for a group-level tri-state selection control. */
@@ -384,6 +377,9 @@
      *
      * The button requires a plan, selected output, a usable destination, and CSV
      * report opt-in when CSV mode is the actual output.
+     *
+     * Only actions that can be used are shown: Stop takes Export’s place while
+     * an export runs, and Retry appears only after a run with failed tabs.
      */
     function updateExportAvailability() {
       const hasPlan = Boolean(state.exportPlan && state.exportPlan.totalEligibleTabs > 0);
@@ -393,9 +389,31 @@
       ));
       const hasSelectedFolder = Boolean(state.selectedDirectoryHandle && state.selectedDirectoryWritable);
       const hasDestination = hasSelectedFolder || isDownloadsFallbackSelected();
+      const retryableCount = getRetryableFailedTabCount();
+      const focused = document.activeElement;
+
       elements.exportButton.disabled = state.isExporting || !hasPlan || !hasSelection || !hasModeOutput || !hasDestination;
-      elements.retryFailedButton.disabled = state.isExporting || !hasDestination || !hasRetryableFailedTabs();
+      elements.exportButton.textContent = hasSelection
+        ? `Export ${state.exportPlan.totalSelectedTabs} tab${state.exportPlan.totalSelectedTabs === 1 ? "" : "s"}`
+        : "Export grouped tabs";
+      elements.exportButton.classList.toggle("hidden", state.isExporting);
+
+      elements.retryFailedButton.disabled = state.isExporting || !hasDestination || retryableCount === 0;
+      elements.retryFailedButton.textContent = retryableCount > 0
+        ? `Retry failed tabs (${retryableCount})`
+        : "Retry failed tabs";
+      elements.retryFailedButton.classList.toggle("hidden", state.isExporting || retryableCount === 0);
+
       elements.stopExportButton.disabled = !state.isExporting || state.stopRequested;
+      elements.stopExportButton.classList.toggle("hidden", !state.isExporting);
+
+      // Keep keyboard focus on the action that replaced a hidden button.
+      if (focused instanceof HTMLElement && focused.classList.contains("hidden")) {
+        const replacement = state.isExporting ? elements.stopExportButton : elements.exportButton;
+        if (!replacement.classList.contains("hidden")) {
+          replacement.focus();
+        }
+      }
     }
 
     function updateScanCounters(plan) {
@@ -416,6 +434,10 @@
 
     function setCounter(element, value) {
       element.textContent = String(value);
+      // Saved and Failed are coloured only when they are above 0.
+      if (element.parentElement) {
+        element.parentElement.classList.toggle("has-value", Number(value) > 0);
+      }
     }
 
     /** Reset progress UI to its non-exporting state. */
@@ -424,7 +446,7 @@
         return;
       }
 
-      elements.exportProgressPanel.className = "export-progress";
+      elements.exportProgressPanel.className = "export-progress idle";
       elements.exportProgressPercent.textContent = "0%";
       elements.exportProgressBar.style.inlineSize = "0%";
       if (elements.exportProgressTrack) {
@@ -509,10 +531,20 @@
      *
      * Logs are plain text on purpose: export messages can contain page titles and
      * paths, so using `textContent` avoids accidental markup interpretation.
+     *
+     * `options.taskStart` marks the first line of a page task (its capture), so
+     * the log draws a divider above it and each page reads as one block.
+     *
+     * @param {string} message
+     * @param {TabPackLogLevel=} level
+     * @param {{ taskStart?: boolean }=} options
      */
-    function logMessage(message, level = "info") {
+    function logMessage(message, level = "info", options = {}) {
       const item = document.createElement("div");
       item.className = `log-entry ${level}`;
+      if (options.taskStart) {
+        item.classList.add("task-start");
+      }
 
       const time = document.createElement("span");
       time.className = "log-time";

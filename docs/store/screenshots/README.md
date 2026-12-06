@@ -12,6 +12,10 @@ Generated screenshots:
 - `export-preview.png`
 - `csv-report-preview.png`
 
+The popup and export preview screenshots use the dark theme, which matches the
+Lex brand; the CSV report screenshot uses the light theme, so both themes are
+shown.
+
 Suggested captures:
 
 - Popup with the **Open TabPack** button.

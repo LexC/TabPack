@@ -5,7 +5,7 @@
 - [ ] Reload the unpacked extension after installing the v1.1 manifest.
 - [ ] Select an HTML export mode.
 - [ ] Scan grouped HTTP/HTTPS tabs and choose an output destination.
-- [ ] Click Export grouped tabs.
+- [ ] Click the Export button.
 - [ ] Confirm the browser prompts for HTTP/HTTPS page access if it has not already been granted.
 - [ ] Grant access and confirm export continues.
 

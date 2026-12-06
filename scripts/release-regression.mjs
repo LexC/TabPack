@@ -249,6 +249,8 @@ check(/<img[^>]*id="chart"[^>]*src="data:image\/png|<img[^>]*src="data:image\/pn
 const csv1 = files["TabPack/tab-groups.csv"] || "";
 check(csv1.includes(`"'=1+1"`), "CSV group name =1+1 neutralized as '=1+1 (T12)");
 check(await exportPage.isEnabled("#retryFailedButton"), "Retry failed tabs enabled after a failure");
+const selection1 = await exportPage.$$eval(".tab-select input[type='checkbox']", (boxes) => boxes.map((box) => box.checked).join());
+check(selection1 === "false,false,true", `saved tabs unselected in the preview, failed tab still selected (${selection1})`);
 
 // T09: retry writes to the planned path after the tab recovers.
 await tabC.goto(`${base}/c.html`);
@@ -260,8 +262,10 @@ check(!Object.keys(files).some((p) => / \(\d+\)\./.test(p)), "retry created no s
 check(files[`${folder}/2.html`] === before2, "retry left 2.html untouched");
 check(files["TabPack/tab-groups.csv"] === csv1, "retry did not rewrite tab-groups.csv");
 
-// T08: overwrite with a failed capture keeps the previous files.
+// T08: overwrite with a failed capture keeps the previous files. Rescan
+// first: the earlier runs unselected every saved tab.
 await exportPage.click("[data-conflict-value='overwrite']");
+await scan(exportPage);
 await tabB.goto("chrome://version/");
 outcome = await runAndWait(exportPage, "#exportButton");
 files = await readOpfs(exportPage, "run");

@@ -7,6 +7,14 @@ and the export page do all the work.
 
 ## Runtime Architecture
 
+- `extension/shared/tokens.css` holds the design tokens (the Lex brand palette,
+  light and dark) and the styles shared by both pages: buttons, segmented
+  controls, the wordmark stripe and the focus ring. Page stylesheets only lay
+  things out with these tokens.
+- `extension/shared/theme.js` applies the Light / Dark / System theme. It loads
+  in `<head>` on both pages, before the stylesheets, so the theme is set before
+  the first paint. It keeps the choice in `localStorage` (key `tabpack.theme`)
+  because that can be read synchronously, and sets `data-theme` on `<html>`.
 - `extension/shared/constants.js` owns cross-page constants and mode names.
 - `extension/shared/browser-api.js` is the callback-to-Promise boundary for
   browser APIs. Extension pages should call this wrapper instead of using
@@ -41,7 +49,9 @@ and the export page do all the work.
 
 ## Script Load Order
 
-The export page intentionally loads scripts in dependency order:
+Both pages load `../shared/theme.js` in `<head>`, then `../shared/tokens.css`,
+then their own stylesheet. The export page then loads scripts at the end of
+`<body>` in dependency order:
 
 ```html
 ../shared/constants.js
@@ -55,8 +65,8 @@ export-writer.js
 export.js
 ```
 
-The shared public globals are `TabPackConstants`, `TabPackBrowserApi`, and
-`TabPackExportHelpers`. Export-page-only modules expose internal `TabPack...`
+The shared public globals are `TabPackConstants`, `TabPackBrowserApi`,
+`TabPackExportHelpers`, and `TabPackTheme`. Export-page-only modules expose internal `TabPack...`
 factory globals so the entrypoint can compose them without a build step.
 
 ## Coding Conventions

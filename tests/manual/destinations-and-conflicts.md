@@ -5,7 +5,7 @@
 - [ ] Choose a writable folder outside Downloads.
 - [ ] Keep Create TabPack folder enabled and export.
 - [ ] Confirm output appears under `Selected folder/TabPack/`.
-- [ ] Enable Export report CSV and confirm `tab-groups.csv` appears at the export root.
+- [ ] Turn on Also save a report CSV and confirm `tab-groups.csv` appears at the export root.
 - [ ] Disable Create TabPack folder and export again.
 - [ ] Confirm group folders are written directly inside the selected folder.
 - [ ] Confirm `tab-groups.csv` moves with the selected export root.
@@ -24,19 +24,19 @@
 
 ## Conflict Behavior
 
-- [ ] Export once with Uniquify existing files.
-- [ ] Export again with Uniquify existing files.
+- [ ] Export once with Keep both.
+- [ ] Export again with Keep both.
 - [ ] Confirm existing files remain and new files use suffixes such as `1 (1).html`.
-- [ ] Export again with Overwrite existing files.
+- [ ] Export again with Overwrite.
 - [ ] Confirm matching files and `_files/` folders are replaced.
-- [ ] Export a group with Overwrite existing files, then make one page fail to capture (for example, close or discard its tab just before exporting) and export again with Overwrite. Confirm the previous `N.html` and `N_files/` for the failed page are still there, unchanged.
+- [ ] Export a group with Overwrite, then make one page fail to capture (for example, close or discard its tab just before exporting) and export again with Overwrite. Confirm the previous `N.html` and `N_files/` for the failed page are still there, unchanged.
 
 ## Downloads Fallback
 
 - [ ] Simulate or use a browser context where `showDirectoryPicker` is unavailable or denied.
 - [ ] Confirm the Downloads fallback is clearly shown and must be explicitly checked.
 - [ ] Export and confirm files are written under `Downloads/TabPack/`.
-- [ ] Enable Export report CSV and confirm the fallback also queues `Downloads/TabPack/tab-groups.csv`.
+- [ ] Turn on Also save a report CSV and confirm the fallback also queues `Downloads/TabPack/tab-groups.csv`.
 
 ## Notes
 

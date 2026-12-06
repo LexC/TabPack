@@ -96,7 +96,7 @@ test.afterAll(async () => {
   });
 });
 
-test("loads extension, summarizes popup, scans, selects, and previews CSV rows", async () => {
+test("loads extension, summarizes popup, scans, selects, previews CSV rows, and switches theme", async () => {
   const userDataDir = path.join(os.tmpdir(), `tabpack-e2e-${Date.now()}`);
   // Branded Chrome 137+ ignores --load-extension; load through the DevTools
   // Extensions.loadUnpacked command there instead.
@@ -156,46 +156,71 @@ test("loads extension, summarizes popup, scans, selects, and previews CSV rows",
 
     await exportPage.locator(".tab-select input[type='checkbox']").first().uncheck();
     await expect(exportPage.locator("#selectedCount")).toHaveText("1");
+    await expect(exportPage.locator("#exportButton")).toHaveText("Export 1 tab");
     const deselectedPreview = exportPage.locator(".tab-preview-body").first();
-    await expect(deselectedPreview.getByText("Status:")).toBeVisible();
-    await expect(deselectedPreview.getByText("Not selected")).toBeVisible();
+    await expect(deselectedPreview.locator(".tab-detail")).toHaveText("Not selected");
     const selectedPreview = exportPage.locator(".tab-preview-body").nth(1);
-    await expect(selectedPreview.getByText("Title:")).toBeVisible();
-    await expect(selectedPreview.getByText("File:")).toBeVisible();
+    await expect(selectedPreview.locator(".tab-title")).toHaveText("/two.html");
     await expect(selectedPreview.getByText("TabPack/E2E Group/1.html")).toBeVisible();
     const selectedPreviewText = await selectedPreview.textContent();
-    expect(selectedPreviewText.indexOf("Title:")).toBeLessThan(selectedPreviewText.indexOf("File:"));
+    expect(selectedPreviewText.indexOf("/two.html")).toBeLessThan(selectedPreviewText.indexOf("TabPack/E2E Group/1.html"));
     await expect(exportPage.getByRole("group", { name: "Filename mode" })).toBeVisible();
     await expect(exportPage.getByRole("group", { name: "Filename conflict behavior" })).toBeVisible();
     await expect(exportPage.getByLabel("Keep original scan numbers")).not.toBeChecked();
     await expect(exportPage.getByLabel("Close tabs after successful export")).not.toBeChecked();
-    await expect(exportPage.getByRole("button", { name: "Retry failed tabs" })).toBeDisabled();
+    // Retry and Stop are shown only when they can be used.
+    await expect(exportPage.locator("#retryFailedButton")).toBeHidden();
+    await expect(exportPage.locator("#retryFailedButton")).toBeDisabled();
+    await expect(exportPage.locator("#stopExportButton")).toBeHidden();
     await expect(exportPage.locator("#exportReportCsv")).not.toBeChecked();
-    await expect(exportPage.getByRole("heading", { name: "Report CSV" })).toBeVisible();
-    const reportPreview = exportPage.locator(".group-preview", {
-      has: exportPage.getByRole("heading", { name: "Report CSV" })
-    });
-    await expect(reportPreview.getByText("Status:")).toBeVisible();
-    await expect(reportPreview.getByText("Not exported")).toBeVisible();
+    const destinationSummary = exportPage.locator(".preview-destination");
+    await expect(destinationSummary).toContainText("Saving to selected folder/TabPack/");
+    await expect(destinationSummary).toContainText("no report CSV");
 
     await exportPage.getByLabel("Keep original scan numbers").check();
     await expect(selectedPreview.getByText("TabPack/E2E Group/2.html")).toBeVisible();
 
-    await exportPage.getByRole("button", { name: "Page title filenames" }).click();
+    await exportPage.getByRole("button", { name: "Page titles" }).click();
     await expect(selectedPreview.getByText("TabPack/E2E Group/_two.html.html")).toBeVisible();
 
-    await exportPage.getByLabel("CSV page index (.csv)").check();
-    await expect(reportPreview.getByText("CSV mode:")).toBeVisible();
-    await expect(reportPreview.getByText("Enable Export report CSV before exporting")).toBeVisible();
-    await expect(selectedPreview.getByText("CSV row:")).toBeVisible();
-    await expect(selectedPreview.getByText("Not exported")).toBeVisible();
+    await exportPage.getByLabel("CSV page index").check();
+    await expect(exportPage.locator(".mode-option.selected")).toContainText("CSV page index");
+    // CSV mode locks the report on: the CSV is the export.
+    const reportCheckbox = exportPage.locator("#exportReportCsv");
+    await expect(reportCheckbox).toBeChecked();
+    await expect(reportCheckbox).toBeDisabled();
+    await expect(exportPage.locator("#reportCsvNote")).toBeVisible();
+    await expect(destinationSummary).toContainText("tab-groups.csv");
+    await expect(destinationSummary).toContainText("1 row");
+    await expect(selectedPreview.locator(".tab-detail")).toContainText("tab-groups.csv");
 
-    await exportPage.locator("#exportReportCsv").check();
-    await expect(reportPreview.getByText("CSV file:")).toBeVisible();
-    await expect(reportPreview.getByText("tab-groups.csv")).toBeVisible();
-    await expect(selectedPreview.getByText("Included")).toBeVisible();
+    // Leaving CSV mode brings back the user’s own choice (off).
+    await exportPage.getByLabel("MHTML archive").check();
+    await expect(reportCheckbox).not.toBeChecked();
+    await expect(reportCheckbox).toBeEnabled();
+    await expect(exportPage.locator("#reportCsvNote")).toBeHidden();
+    await expect(destinationSummary).toContainText("no report CSV");
     await expect(exportPage.getByText("selected_for_export=false")).toHaveCount(0);
     await expect(exportPage.getByText("selected_for_export=true")).toHaveCount(0);
+
+    // Theme switch: the choice applies, survives a reload, and reaches the popup.
+    await expect(exportPage.getByRole("button", { name: "Use system theme" })).toHaveAttribute("aria-pressed", "true");
+    await exportPage.getByRole("button", { name: "Dark theme" }).click();
+    await expect(exportPage.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(exportPage.getByRole("button", { name: "Dark theme" })).toHaveAttribute("aria-pressed", "true");
+    await exportPage.reload();
+    await expect(exportPage.locator("html")).toHaveAttribute("data-theme", "dark");
+    await popupPage.reload();
+    await expect(popupPage.locator("html")).toHaveAttribute("data-theme", "dark");
+
+    await exportPage.getByRole("button", { name: "Light theme" }).click();
+    await expect(exportPage.locator("html")).toHaveAttribute("data-theme", "light");
+
+    await exportPage.getByRole("button", { name: "Use system theme" }).click();
+    await exportPage.emulateMedia({ colorScheme: "dark" });
+    await expect(exportPage.locator("html")).toHaveAttribute("data-theme", "dark");
+    await exportPage.emulateMedia({ colorScheme: "light" });
+    await expect(exportPage.locator("html")).toHaveAttribute("data-theme", "light");
   } finally {
     await context.close();
   }

@@ -69,10 +69,10 @@ async function startFixtureServer() {
         <head>
           <title>${escapeHtml(title)}</title>
           <style>
-            body { color: #17231f; font-family: system-ui, sans-serif; margin: 48px; }
+            body { color: #001722; font-family: Inter, "Segoe UI", Arial, sans-serif; margin: 48px; }
             main { max-width: 720px; }
-            h1 { color: #176b52; font-size: 42px; margin-bottom: 12px; }
-            p { color: #40534c; font-size: 18px; line-height: 1.5; }
+            h1 { color: #007a80; font-size: 42px; margin-bottom: 12px; }
+            p { color: #4b6573; font-size: 18px; line-height: 1.5; }
             img { max-width: 240px; }
           </style>
         </head>
@@ -162,6 +162,9 @@ async function prepareGroupedTabs(context, extensionId, baseUrl) {
     await extensionChrome.tabGroups.update(groupId, {
       title: "Research"
     });
+    // The Lex brand is dark-first: popup and preview screenshots use the
+    // dark theme; the CSV screenshot switches to light to show both.
+    localStorage.setItem("tabpack.theme", "dark");
   }, baseUrl);
 
   await setupPage.close();
@@ -201,15 +204,21 @@ async function captureExportPreviewScreenshot(exportPage) {
     return document.getElementById("eligibleCount")?.textContent === "3" &&
       document.getElementById("selectedCount")?.textContent === "3";
   });
+  // Scan disables and re-enables buttons; let their colour transitions finish.
+  await exportPage.mouse.move(0, 0);
+  await exportPage.waitForTimeout(500);
   await exportPage.screenshot({
     path: path.join(screenshotsDir, "export-preview.png")
   });
 }
 
 async function captureCsvReportScreenshot(exportPage) {
-  await exportPage.getByLabel("CSV page index (.csv)").check();
-  await exportPage.locator("#exportReportCsv").check();
-  await exportPage.getByText("CSV rows:").waitFor();
+  await exportPage.getByRole("button", { name: "Light theme" }).click();
+  // CSV page index mode turns the report CSV on by itself.
+  await exportPage.getByLabel("CSV page index").check();
+  await exportPage.locator(".preview-destination", { hasText: "tab-groups.csv" }).waitFor();
+  // Let the theme colour transitions finish before the screenshot.
+  await exportPage.waitForTimeout(500);
   await exportPage.screenshot({
     path: path.join(screenshotsDir, "csv-report-preview.png")
   });
@@ -233,12 +242,16 @@ async function capturePromoImage(context, width, height, outputPath) {
   await page.close();
 }
 
+/**
+ * Store promo tile in the Lex brand: navy background, white text, cyan
+ * accents, and a preview card styled like the extension's dark theme.
+ */
 function makePromoHtml(width, height) {
   const compact = width < 600;
-  const titleSize = compact ? 34 : 74;
+  const titleSize = compact ? 36 : 78;
   const subtitleSize = compact ? 15 : 28;
-  const iconSize = compact ? 72 : 150;
-  const padding = compact ? 24 : 64;
+  const iconSize = compact ? 64 : 140;
+  const padding = compact ? 26 : 64;
 
   return `<!doctype html>
     <html>
@@ -247,16 +260,16 @@ function makePromoHtml(width, height) {
         <style>
           * { box-sizing: border-box; }
           body {
-            background: #f7faf8;
-            color: #17231f;
-            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: #001722;
+            color: #f6f8f9;
+            font-family: Inter, "Segoe UI", Arial, sans-serif;
             margin: 0;
           }
           main {
             block-size: ${height}px;
             display: grid;
-            gap: ${compact ? 18 : 34}px;
-            grid-template-columns: ${compact ? "1fr" : "minmax(0, 0.95fr) minmax(360px, 0.75fr)"};
+            gap: ${compact ? 18 : 48}px;
+            grid-template-columns: ${compact ? "1fr" : "minmax(0, 0.95fr) minmax(380px, 0.75fr)"};
             inline-size: ${width}px;
             overflow: hidden;
             padding: ${padding}px;
@@ -264,29 +277,44 @@ function makePromoHtml(width, height) {
           .brand {
             align-content: center;
             display: grid;
-            gap: ${compact ? 14 : 24}px;
+            gap: ${compact ? 14 : 26}px;
           }
           .brand-row {
             align-items: center;
             display: flex;
-            gap: ${compact ? 14 : 24}px;
+            gap: ${compact ? 14 : 26}px;
           }
           img {
             block-size: ${iconSize}px;
             inline-size: ${iconSize}px;
           }
           h1 {
+            align-items: center;
+            display: flex;
             font-size: ${titleSize}px;
-            letter-spacing: 0;
+            font-weight: 800;
+            letter-spacing: -0.045em;
             line-height: 0.95;
             margin: 0;
           }
+          .stripe {
+            background: #00edf2;
+            border-radius: 5px;
+            block-size: ${compact ? 30 : 64}px;
+            display: inline-block;
+            inline-size: ${compact ? 2 : 3}px;
+            margin-inline-end: ${compact ? 12 : 22}px;
+          }
           p {
-            color: #41554e;
+            color: #d4e4eb;
             font-size: ${subtitleSize}px;
-            line-height: 1.28;
+            line-height: 1.3;
             margin: 0;
             max-inline-size: ${compact ? 360 : 760}px;
+          }
+          p em {
+            color: #00edf2;
+            font-style: normal;
           }
           .chips {
             display: flex;
@@ -294,22 +322,21 @@ function makePromoHtml(width, height) {
             gap: ${compact ? 8 : 12}px;
           }
           .chip {
-            background: #e6f2ed;
-            border: 1px solid #bdd8cf;
+            background: #00edf21a;
+            border: 1px solid #00edf244;
             border-radius: 8px;
-            color: #176b52;
-            font-size: ${compact ? 12 : 20}px;
+            color: #e2edf0;
+            font-size: ${compact ? 12 : 19}px;
             font-weight: 650;
-            padding: ${compact ? "7px 9px" : "12px 16px"};
+            padding: ${compact ? "6px 9px" : "11px 16px"};
           }
           .mock {
             align-self: center;
-            background: #ffffff;
-            border: 1px solid #cad8d2;
-            border-radius: 8px;
-            box-shadow: 0 18px 50px rgb(23 107 82 / 16%);
+            background: #091b29;
+            border: 1px solid #426d80;
+            border-radius: 15px;
             display: ${compact ? "none" : "grid"};
-            gap: 16px;
+            gap: 14px;
             padding: 24px;
           }
           .mock-header {
@@ -318,36 +345,36 @@ function makePromoHtml(width, height) {
             justify-content: space-between;
           }
           .mock-title {
-            color: #176b52;
             font-size: 22px;
             font-weight: 750;
+            letter-spacing: -0.025em;
           }
           .mock-button {
-            background: #176b52;
-            border-radius: 6px;
-            color: #ffffff;
+            background: #00edf2;
+            border-radius: 8px;
+            color: #06131d;
             font-size: 15px;
-            font-weight: 700;
-            padding: 10px 13px;
+            font-weight: 750;
+            padding: 10px 14px;
           }
           .file {
-            border: 1px solid #e0e7e4;
-            border-radius: 6px;
+            border: 1px solid #ffffff29;
+            border-radius: 8px;
             display: grid;
             gap: 4px;
-            padding: 12px;
+            padding: 12px 14px;
           }
           .file strong {
-            color: #17231f;
             font-size: 16px;
+            font-weight: 650;
           }
           .file span {
-            color: #64746f;
+            color: #b4c4cc;
             font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
             font-size: 13px;
           }
           footer {
-            color: #65746f;
+            color: #8aa1ad;
             font-size: ${compact ? 11 : 17}px;
           }
         </style>
@@ -357,9 +384,9 @@ function makePromoHtml(width, height) {
           <section class="brand">
             <div class="brand-row">
               <img src="${iconDataUrl}" alt="">
-              <h1>TabPack</h1>
+              <h1><span class="stripe"></span>TabPack</h1>
             </div>
-            <p>Save browser tab groups as local HTML, MHTML, and CSV files.</p>
+            <p>Save browser tab groups as local <em>HTML, MHTML, and CSV</em> files.</p>
             <div class="chips">
               <span class="chip">Local-first</span>
               <span class="chip">No telemetry</span>
@@ -370,7 +397,7 @@ function makePromoHtml(width, height) {
           <section class="mock" aria-hidden="true">
             <div class="mock-header">
               <span class="mock-title">Research</span>
-              <span class="mock-button">Export grouped tabs</span>
+              <span class="mock-button">Export 3 tabs</span>
             </div>
             <div class="file">
               <strong>Research Notes</strong>

@@ -1,0 +1,313 @@
+/*
+ * TabPack design tokens and shared base styles, loaded by the popup and the
+ * export page before their own stylesheets.
+ *
+ * The palette follows the Lex brand (lexc.github.io, `theme.css` in that
+ * site's repository): navy #001722, cyan #00edf2. The dark theme is the site
+ * palette as is. The site has no light theme, so the light values are derived
+ * from it: cyan on white is only 1.46:1, so there cyan stays decorative and
+ * interactive accents use a deeper teal of the same hue.
+ *
+ * shared/theme.js sets `data-theme` on <html> to "light" or "dark" from the
+ * user's choice (or the system setting), so only one dark block is needed.
+ * Contrast ratios in the comments are WCAG ratios against the card surface
+ * unless noted. Text pairs pass AA (4.5:1); control borders and the ring on
+ * pressed segments pass the 3:1 rule for non-text contrast.
+ *
+ * Button states, in both themes:
+ * - primary: the one solid fill (teal in light, cyan in dark);
+ * - secondary: white with a grey border in light, a cyan outline in dark;
+ * - raised: a filled button sitting inside a box (Change folder);
+ * - pressed segment / selected row: a rounded accent pill with a 1px ring,
+ *   inside a padded track, so the ring follows the rounded corners;
+ * - disabled: flat grey fill and grey text, never a dimmed primary colour.
+ */
+:root {
+  color-scheme: light dark;
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+
+  /* Brand constants, same in both themes */
+  --lex-navy: #001722;
+  --lex-cyan: #00edf2;
+
+  /* Light theme */
+  --bg: #eef3f5;                /* darker than cards, so cards stand out */
+  --surface: #ffffff;
+  --surface-sunk: #eef3f6;
+  --surface-header: #eef3f5f2;
+  --line: #d3dee3;
+  --line-strong: #6f8894;       /* control borders, 3.73:1 (3.34:1 on --bg) */
+  --ink: var(--lex-navy);       /* 18.3:1 */
+  --ink-muted: #4b6573;         /* 6.16:1 (5.51:1 on --bg) */
+  --accent: #007a80;            /* 5.13:1 */
+  --accent-hover: #006b70;
+  --accent-strong: #005c60;     /* pressed text, 6.38:1 on --accent-soft */
+  --accent-soft: #c9f0f2;
+  --accent-line: #007a80;       /* ring on pressed and selected, 5.13:1 */
+  --primary-bg: #007a80;        /* white text 5.13:1 */
+  --primary-ink: #ffffff;
+  --primary-hover: #006b70;     /* white text 6.29:1 */
+  --secondary-bg: #ffffff;
+  --secondary-border: #6f8894;
+  --secondary-ink: var(--lex-navy);
+  --secondary-hover: #e3ecef;
+  --raised-bg: #ffffff;
+  --raised-border: #6f8894;
+  --hover-surface: #e3ecef;
+  --disabled-bg: #e3eaed;
+  --disabled-ink: #5f737d;      /* 4.08:1, disabled text is exempt but stays legible */
+  --focus: #007a80;
+  --success: #15692c;           /* 6.80:1, 5.91:1 on --success-soft */
+  --success-soft: #e3f3e7;
+  --warning: #9a6700;           /* 4.87:1 */
+  --warning-soft: #fdf3dc;
+  --danger: #b42318;            /* 6.57:1 */
+  --danger-soft: #fde8e6;
+  --track: #dbe5e9;
+
+  --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  --weight-medium: 550;
+  --weight-semibold: 650;
+  --weight-heavy: 750;
+  --weight-display: 800;
+  --tracking-heading: -0.025em;
+  --tracking-display: -0.045em;
+  --tracking-eyebrow: 0.1em;
+  --radius-chip: 5px;
+  --radius-control: 8px;
+  --radius-card: 10px;
+  --radius-pill: 999px;
+  --shadow: 0 1px 2px #0017220f, 0 8px 24px #0017220f;
+
+  accent-color: var(--accent);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Dark theme: the Lex site palette */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #001722;
+  --surface: #0b2233;           /* a step lighter than the site’s #091b29, so cards separate from the page */
+  --surface-sunk: #05192a;
+  --surface-header: #001722f5;
+  --line: #ffffff2e;
+  --line-strong: #4a7a8e;       /* 3.46:1 (3.90:1 on --bg) */
+  --ink: #f6f8f9;               /* 15.3:1 */
+  --ink-muted: #b4c4cc;         /* 9.07:1 */
+  --accent: var(--lex-cyan);    /* 11.2:1 */
+  --accent-hover: #86ecf0;
+  --accent-strong: var(--lex-cyan); /* pressed text, 7.0:1 on --accent-soft */
+  --accent-soft: #00edf22e;
+  --accent-line: var(--lex-cyan);
+  --primary-bg: var(--lex-cyan);
+  --primary-ink: #06131d;       /* 12.9:1 */
+  --primary-hover: #86ecf0;
+  --secondary-bg: transparent;  /* outlined, like the site’s .button-secondary; disabled is a flat fill */
+  --secondary-border: #00edf273; /* 3.45:1 on --bg */
+  --secondary-ink: #e2edf0;      /* 15.4:1 */
+  --secondary-hover: #00edf21a;
+  --raised-bg: #16334a;          /* text 12.3:1 */
+  --raised-border: #4a7a8e;
+  --hover-surface: #ffffff1f;
+  --disabled-bg: #14293a;
+  --disabled-ink: #8aa1ad;      /* 5.53:1 */
+  --focus: #7ef2f6;
+  --success: #56d364;           /* 7.9:1 on --success-soft */
+  --success-soft: #56d3641f;
+  --warning: #f0b429;           /* 9.4:1 */
+  --warning-soft: #f0b4291a;
+  --danger: #ff8a80;            /* 7.7:1 */
+  --danger-soft: #ff8a801a;
+  --track: #ffffff1f;
+  --shadow: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+::selection {
+  background: #24dce2;
+  color: #06111b;
+}
+
+a {
+  color: var(--accent);
+}
+
+/* Buttons: the site's .button, .button-primary and .button-secondary. */
+button {
+  border: 1px solid var(--secondary-border);
+  border-radius: var(--radius-control);
+  background: var(--secondary-bg);
+  color: var(--secondary-ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  padding: 9px 14px;
+  transition: transform 0.2s, background-color 0.2s, border-color 0.2s;
+}
+
+button:hover:not(:disabled) {
+  background: var(--secondary-hover);
+  transform: translateY(-1px);
+}
+
+button.primary {
+  border-color: transparent;
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  font-weight: var(--weight-heavy);
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+/* One disabled look for every button, so a disabled primary never reads as
+   an enabled button in a dimmer colour. */
+button:disabled,
+button.primary:disabled,
+button.danger:disabled {
+  background: var(--disabled-bg);
+  border-color: transparent;
+  color: var(--disabled-ink);
+  cursor: not-allowed;
+}
+
+/* Wordmark: the site's .brand with its 2px cyan stripe. */
+.brand {
+  align-items: center;
+  display: inline-flex;
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-display);
+}
+
+.brand-stripe {
+  background: var(--lex-cyan);
+  border-radius: var(--radius-chip);
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: 2px;
+  margin-inline-end: 0.45em;
+}
+
+.brand-dot {
+  color: var(--lex-cyan);
+}
+
+:root[data-theme="light"] .brand-dot,
+:root:not([data-theme]) .brand-dot {
+  color: var(--accent);
+}
+
+.eyebrow {
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+}
+
+/* Segmented control: a padded track; the pressed option is a rounded pill
+   with its own ring, so no square corners meet the track’s rounded ones. */
+.segmented {
+  background: var(--secondary-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  display: inline-flex;
+  gap: 3px;
+  max-inline-size: 100%;
+  padding: 3px;
+}
+
+.segmented button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink-muted);
+  flex: 1 1 auto;
+  font-weight: var(--weight-semibold);
+  padding: 5px 12px;
+}
+
+.segmented button:hover:not(:disabled) {
+  background: var(--hover-surface);
+  color: var(--ink);
+  transform: none;
+}
+
+.segmented button[aria-pressed="true"],
+.segmented button[aria-pressed="true"]:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+
+.segmented button:focus-visible {
+  outline-offset: 1px;
+}
+
+/* Theme switch: icon-only segmented control. */
+.theme-switch button {
+  align-items: center;
+  display: inline-flex;
+  justify-content: center;
+  padding: 5px 7px;
+}
+
+.theme-switch svg {
+  block-size: 16px;
+  display: block;
+  inline-size: 16px;
+}
+
+.visually-hidden {
+  block-size: 1px;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  inline-size: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  button:hover:not(:disabled) {
+    transform: none;
+  }
+}

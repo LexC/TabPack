@@ -76,7 +76,7 @@
     refreshPlanDisplay,
     applyModeAndPaths,
     saveExportPreferences,
-    hasRetryableFailedTabs,
+    getRetryableFailedTabCount,
     renderer: null,
     destination: null,
     htmlCapture: null,
@@ -150,6 +150,8 @@
     elements.fallbackMessage = getElement("fallbackMessage");
     elements.useDownloadsFallback = getInputElement("useDownloadsFallback");
     elements.exportReportCsv = getInputElement("exportReportCsv");
+    elements.exportReportCsvLabel = getElement("exportReportCsvLabel");
+    elements.reportCsvNote = getElement("reportCsvNote");
     elements.filenameMode = getInputElement("filenameMode");
     elements.filenameModeButtons = /** @type {HTMLButtonElement[]} */ (Array.from(document.querySelectorAll("[data-filename-mode-value]")));
     elements.preserveOriginalNumbers = getInputElement("preserveOriginalNumbers");
@@ -206,6 +208,8 @@
 
     for (const input of elements.modeInputs) {
       input.addEventListener("change", () => {
+        syncModeOptionHighlight();
+        syncReportCsvLock();
         saveExportPreferences();
         refreshPlanDisplay();
       });
@@ -234,6 +238,8 @@
    */
   async function initializeExportPage() {
     await loadExportPreferences();
+    syncModeOptionHighlight();
+    syncReportCsvLock();
     refreshOptionalHostPermissionState();
     destination.initializeDestinationUi();
     await destination.restoreRememberedOutputFolder();
@@ -293,6 +299,49 @@
       error.name === "AbortError" ||
       /aborted|cancel|stopped/i.test(getErrorMessage(error))
     ));
+  }
+
+  /**
+   * Mark the selected export mode row. Done in script because `:has()` needs
+   * Chrome 105 and the manifest supports Chrome 98.
+   */
+  function syncModeOptionHighlight() {
+    for (const input of elements.modeInputs) {
+      const option = input.closest(".mode-option");
+      if (option) {
+        option.classList.toggle("selected", input.checked);
+      }
+    }
+  }
+
+  /**
+   * In CSV page index mode the CSV is the export, so the report checkbox is
+   * checked and locked. The user’s own choice is kept and comes back when
+   * another mode is chosen; preferences save that choice, not the lock.
+   */
+  function syncReportCsvLock() {
+    const checkbox = elements.exportReportCsv;
+    const lock = getSelectedMode() === CSV_MODE;
+
+    if (lock && !checkbox.disabled) {
+      checkbox.dataset.userChoice = String(checkbox.checked);
+      checkbox.checked = true;
+    } else if (!lock && checkbox.disabled) {
+      checkbox.checked = checkbox.dataset.userChoice === "true";
+      delete checkbox.dataset.userChoice;
+    }
+
+    checkbox.disabled = lock;
+    elements.exportReportCsvLabel.classList.toggle("locked", lock);
+    elements.reportCsvNote.classList.toggle("hidden", !lock);
+  }
+
+  /** The report choice the user made, ignoring the CSV-mode lock. */
+  function getUserReportCsvChoice() {
+    const checkbox = elements.exportReportCsv;
+    return checkbox.disabled
+      ? checkbox.dataset.userChoice === "true"
+      : checkbox.checked;
   }
 
   function setConflictBehavior(value) {
@@ -376,7 +425,7 @@
         filenameMode: elements.filenameMode.value,
         preserveOriginalNumbers: elements.preserveOriginalNumbers.checked,
         closeTabsAfterExport: elements.closeTabsAfterExport.checked,
-        exportReportCsv: elements.exportReportCsv.checked,
+        exportReportCsv: getUserReportCsvChoice(),
         createRootFolder: elements.createRootFolder.checked,
         useDownloadsFallback: elements.useDownloadsFallback.checked
       }
@@ -408,7 +457,7 @@
     state.latestExportResult = null;
     renderer.setCounter(elements.successCount, 0);
     renderer.setCounter(elements.failureCount, 0);
-    renderer.setExportProgressIdle("Scan in progress. Export progress will appear when an export starts.");
+    renderer.setExportProgressIdle("Scanning current window...");
     renderer.clearPreview("Scanning grouped tabs...");
     renderer.clearSkippedTabs();
     renderer.logMessage("Starting scan of the current browser window for grouped HTTP/HTTPS tabs.", "start");
@@ -431,6 +480,7 @@
       renderer.clearPreview("Scan failed.");
       renderer.logMessage(`Scan failed: ${getErrorMessage(error)}`, "error");
     } finally {
+      renderer.setExportProgressIdle("Export progress will appear here when an export starts.");
       elements.scanButton.disabled = false;
       renderer.updateExportAvailability();
     }
@@ -500,7 +550,7 @@
     }
 
     if (state.exportPlan.mode === CSV_MODE && !shouldExportCsvReport()) {
-      renderer.logMessage("Enable Export report CSV before exporting CSV page index.", "warning");
+      renderer.logMessage("Turn on Also save a report CSV before exporting the CSV page index.", "warning");
       renderer.updateExportAvailability();
       return;
     }
@@ -656,7 +706,45 @@
       elements.scanButton.disabled = false;
       renderer.setCounter(elements.successCount, result.success);
       renderer.setCounter(elements.failureCount, result.failure);
+      deselectSavedPages(result);
       renderer.updateExportAvailability();
+    }
+  }
+
+  /**
+   * Unselect the pages a run saved, so the preview shows what is left to do.
+   *
+   * Runs only after the export ends: the running export reads the same plan
+   * object, and re-planning mid-run would change its paths. Retry is not
+   * affected, because it uses the run’s own plan snapshot.
+   *
+   * @param {TabPackExportResult} result
+   */
+  function deselectSavedPages(result) {
+    if (!state.exportPlan || !result || !Array.isArray(result.pageResults)) {
+      return;
+    }
+
+    const savedKeys = new Set(result.pageResults
+      .filter((pageResult) => pageResult && (pageResult.status === "saved" || pageResult.status === "queued"))
+      .map((pageResult) => pageResult.selectionKey));
+    if (savedKeys.size === 0) {
+      return;
+    }
+
+    let deselected = 0;
+    for (const group of state.exportPlan.groups) {
+      for (const file of group.files) {
+        if (file.selected && savedKeys.has(file.selectionKey)) {
+          file.selected = false;
+          deselected += 1;
+        }
+      }
+    }
+
+    if (deselected > 0) {
+      refreshPlanDisplay();
+      renderer.logMessage(`Unselected ${deselected} saved tab${deselected === 1 ? "" : "s"} in the preview.`, "info");
     }
   }
 
@@ -675,8 +763,8 @@
       : null;
   }
 
-  function hasRetryableFailedTabs() {
-    return getRetryableFailedSelectionKeys().size > 0;
+  function getRetryableFailedTabCount() {
+    return getRetryableFailedSelectionKeys().size;
   }
 
   function getRetryableFailedSelectionKeys() {

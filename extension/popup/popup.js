@@ -33,7 +33,7 @@ function refreshSummary() {
     setText("skippedCount", summary.skippedTabs);
 
     const detail = document.getElementById("summaryDetail");
-    detail.textContent = `${summary.ungroupedTabs} ungrouped and ${summary.unsupportedGroupedTabs} unsupported tab(s) would be skipped.`;
+    detail.textContent = describeSkippedTabs(summary.ungroupedTabs, summary.unsupportedGroupedTabs);
   }).catch((error) => {
     setText("groupCount", "!");
     setText("eligibleCount", "!");
@@ -41,6 +41,29 @@ function refreshSummary() {
     document.getElementById("summaryDetail").textContent = "Could not read the current window summary.";
     console.error("Failed to summarize tabs.", error);
   });
+}
+
+/**
+ * Plain sentence about what a scan will skip, leaving out zero counts.
+ *
+ * @param {number} ungrouped
+ * @param {number} unsupported
+ */
+function describeSkippedTabs(ungrouped, unsupported) {
+  const parts = [];
+  if (ungrouped > 0) {
+    parts.push(`${ungrouped} ungrouped`);
+  }
+  if (unsupported > 0) {
+    parts.push(`${unsupported} unsupported`);
+  }
+
+  if (parts.length === 0) {
+    return "No tabs will be skipped.";
+  }
+
+  const total = ungrouped + unsupported;
+  return `${parts.join(" and ")} tab${total === 1 ? "" : "s"} will be skipped.`;
 }
 
 function setText(id, value) {

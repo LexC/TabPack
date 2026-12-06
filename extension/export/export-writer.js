@@ -26,8 +26,13 @@
     const getCsvSelectedRowCount = context.getCsvSelectedRowCount;
 
     /** @param {string} message @param {TabPackLogLevel=} level */
-    function logMessage(message, level = "info") {
-      context.renderer.logMessage(message, level);
+    /**
+     * @param {string} message
+     * @param {TabPackLogLevel=} level
+     * @param {{ taskStart?: boolean }=} options
+     */
+    function logMessage(message, level = "info", options = undefined) {
+      context.renderer.logMessage(message, level, options);
     }
 
     /** @param {HTMLElement} element @param {number} value */
@@ -225,6 +230,7 @@
       const mode = plan.mode;
       try {
         await assertTabStillOnPlannedSite(file);
+        logMessage(`Capturing MHTML archive for ${group.sanitizedFolderName}/${file.fileName}.`, "progress", { taskStart: true });
         const blob = await createSingleFileBlob(mode, group, file);
         throwIfExportStopped();
         const finalFileName = await resolveFileName(groupDirectoryHandle, file.fileName);
@@ -310,7 +316,7 @@
         await assertTabStillOnPlannedSite(file);
         if (!usesAssetFolder) {
           const finalFileName = await resolveFileName(groupDirectoryHandle, file.fileName);
-          logMessage(`Capturing ${modeLabel} for ${group.sanitizedFolderName}/${finalFileName}.`, "progress");
+          logMessage(`Capturing ${modeLabel} for ${group.sanitizedFolderName}/${finalFileName}.`, "progress", { taskStart: true });
           const htmlPackage = await createCompleteHtmlPackage(group, file, file.referenceAssetFolderName, mode);
           throwIfExportStopped();
           if (isOverwriteMode()) {
@@ -335,7 +341,7 @@
         }
 
         const outputNames = await resolveCompleteOutputNames(groupDirectoryHandle, file);
-        logMessage(`Capturing ${modeLabel} for ${group.sanitizedFolderName}/${outputNames.fileName}.`, "progress");
+        logMessage(`Capturing ${modeLabel} for ${group.sanitizedFolderName}/${outputNames.fileName}.`, "progress", { taskStart: true });
         const htmlPackage = await createCompleteHtmlPackage(group, file, outputNames.assetFolderName, mode);
         throwIfExportStopped();
         if (isOverwriteMode()) {
@@ -656,6 +662,7 @@
     async function exportSingleFileWithDownloadsFallback(group, file, mode, result) {
       try {
         await assertTabStillOnPlannedSite(file);
+        logMessage(`Capturing MHTML archive for fallback ${group.sanitizedFolderName}/${file.fileName}.`, "progress", { taskStart: true });
         const blob = await createSingleFileBlob(mode, group, file);
         throwIfExportStopped();
         const filename = `${ROOT_FOLDER_NAME}/${group.sanitizedFolderName}/${file.fileName}`;
@@ -731,7 +738,7 @@
 
       try {
         await assertTabStillOnPlannedSite(file);
-        logMessage(`Capturing ${modeLabel} for fallback ${group.sanitizedFolderName}/${file.fileName}.`, "progress");
+        logMessage(`Capturing ${modeLabel} for fallback ${group.sanitizedFolderName}/${file.fileName}.`, "progress", { taskStart: true });
         const referenceAssetFolderName = usesAssetFolder
           ? file.assetFolderName
           : file.referenceAssetFolderName;

@@ -60,6 +60,17 @@
 
       elements.selectedFolderText.textContent = "No output folder selected.";
       elements.selectedFolderText.className = "status";
+      setChooseFolderLabel(false);
+    }
+
+    /**
+     * The folder button sits inside the destination box: "Choose folder"
+     * until a writable folder is in use, then "Change folder".
+     *
+     * @param {boolean} hasFolder
+     */
+    function setChooseFolderLabel(hasFolder) {
+      elements.chooseFolderButton.textContent = hasFolder ? "Change folder" : "Choose folder";
     }
 
     /**
@@ -175,6 +186,7 @@
       folderName.textContent = directoryHandle.name || "chosen folder";
       elements.selectedFolderText.append(folderName);
       elements.selectedFolderText.className = "status good";
+      setChooseFolderLabel(true);
     }
 
     function supportsFileSystemAccess() {
@@ -215,6 +227,7 @@
       } catch (error) {
         state.selectedDirectoryHandle = null;
         state.selectedDirectoryWritable = false;
+        setChooseFolderLabel(false);
 
         if (isUserCancellation(error)) {
           elements.selectedFolderText.textContent = "Folder selection canceled.";

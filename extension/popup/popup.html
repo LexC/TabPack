@@ -4,30 +4,34 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TabPack</title>
+    <script src="../shared/theme.js"></script>
+    <link rel="stylesheet" href="../shared/tokens.css">
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
     <main>
-      <header>
-        <h1>TabPack</h1>
-        <p>Save Tab Groups as Local Files</p>
+      <header class="title-block">
+        <div>
+          <h1 class="brand"><span class="brand-stripe" aria-hidden="true"></span>TabPack</h1>
+          <p class="tagline">Save tab groups as local files</p>
+        </div>
       </header>
       <section class="summary" aria-label="Current window summary">
-        <div>
+        <div class="stat">
           <strong id="groupCount">-</strong>
-          <span>Groups</span>
+          <span class="eyebrow">Groups</span>
         </div>
-        <div>
+        <div class="stat">
           <strong id="eligibleCount">-</strong>
-          <span>Exportable</span>
+          <span class="eyebrow">Exportable</span>
         </div>
-        <div>
+        <div class="stat">
           <strong id="skippedCount">-</strong>
-          <span>Skipped</span>
+          <span class="eyebrow">Skipped</span>
         </div>
       </section>
       <p id="summaryDetail" class="detail">Checking current window...</p>
-      <button id="openExport" type="button">Open TabPack</button>
+      <button id="openExport" class="primary" type="button">Open TabPack</button>
     </main>
     <script src="../shared/constants.js"></script>
     <script src="../shared/browser-api.js"></script>
