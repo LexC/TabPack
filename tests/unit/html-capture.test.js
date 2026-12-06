@@ -644,3 +644,67 @@ test("a page on a private host may load assets from private hosts", async () => 
   assert.equal(assets["a.png"], "A");
   assert.equal(fetchStub.calls[0].init.credentials, "omit");
 });
+
+test("a hostile page title can't end the metadata comment or expand replacement patterns", async () => {
+  const context = createFakeContext({ mode: constants.HTML_PAGE_MODE });
+  const title = "---><script>alert(1)</script> $' $& $`";
+  const plan = makePlan(context, { groups: { "Group--!>": [title] } });
+  const group = plan.groups[0];
+  const file = group.files[0];
+
+  const htmlPackage = await withTimeout(context.htmlCapture.createCompleteHtmlPackage(group, file, file.referenceAssetFolderName, constants.HTML_PAGE_MODE));
+  const html = await htmlPackage.htmlBlob.text();
+  const comment = /<!--\n([\s\S]*?)-->/.exec(html);
+
+  assert.ok(comment, "metadata comment present");
+  assert.equal(comment[1].includes("--"), false);
+  assert.match(comment[1], /Original title: - - -><script>alert\(1\)<\/script>/);
+  assert.match(comment[1], /\$' \$& \$`/);
+  // The comment closes exactly once, right before the page's own markup.
+  assert.match(html.slice(comment.index + comment[0].length), /^<head><\/head><body>Captured<\/body><\/html>/);
+});
+
+test("CSS url() rewriting stays fast on hostile whitespace and unterminated url( runs", async () => {
+  const hostileCss = `a{background:url(${" ".repeat(20000)}}\n${"url(a".repeat(20000)}\nb{background:url( "ok.png" )}`;
+  useFetch({
+    "https://site.example/css/style.css": { body: hostileCss, headers: CSS },
+    "https://site.example/css/ok.png": "PNG"
+  });
+
+  const started = Date.now();
+  const { assets } = await capture(constants.HTML_ALL_ASSETS_MODE, capturedPage({
+    resources: [{ url: "https://site.example/css/style.css", fileName: "style.css", kind: "style" }]
+  }));
+
+  assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  assert.equal(assets["ok.png"], "PNG");
+  assert.match(assets["style.css"], /url\("ok\.png"\)/);
+});
+
+test("a response without content-length stops being read once it passes the per-asset limit", async () => {
+  let pulls = 0;
+  let cancelled = false;
+  useFetch({
+    "https://site.example/endless.bin": () => ({
+      body: /** @type {any} */ (new ReadableStream({
+        pull(controller) {
+          pulls += 1;
+          controller.enqueue(new Uint8Array(64));
+        },
+        cancel() {
+          cancelled = true;
+        }
+      }, { highWaterMark: 0 }))
+    })
+  });
+
+  const { assets, htmlPackage } = await capture(constants.HTML_RELEVANT_ASSETS_MODE, capturedPage({
+    resources: [{ url: "https://site.example/endless.bin", fileName: "endless.bin", kind: "asset" }]
+  }), { constants: { MAX_ASSET_BYTES: 1000 } });
+
+  assert.deepEqual(Object.keys(assets), []);
+  assert.equal(cancelled, true);
+  assert.ok(pulls <= 20, `read ${pulls} chunks`);
+  assert.equal(htmlPackage.failures[0].skipped, true);
+  assert.match(htmlPackage.failures[0].error, /^Skipped: asset is larger than/);
+});

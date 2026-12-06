@@ -480,3 +480,63 @@ test("the writer takes the root folder from the plan, not the live checkbox", as
   assert.deepEqual(directory.tree(), ["Research/", "Research/1.html"]);
   assert.equal(result.pageResults[0].finalRelativePath, "Research/1.html");
 });
+
+test("a tab that moved to another site since the scan is failed, not captured or closed", async () => {
+  const context = createFakeContext({
+    mode: constants.HTML_PAGE_MODE,
+    closeTabsAfterExport: true,
+    browserApi: {
+      getTab: async (/** @type {number} */ tabId) => ({ id: tabId, url: "https://other.example/inbox" })
+    }
+  });
+  const plan = makePlan(context, { groups: { Research: ["One"] } });
+  const result = makeResult(plan);
+
+  await context.writer.exportWithFileSystemAccess(plan, result, { includeCsvReport: false });
+
+  assert.equal(result.failure, 1);
+  assert.equal(result.pageResults[0].status, "failed");
+  assert.match(result.pageResults[0].error, /no longer shows https:\/\/site\.example \(it now shows https:\/\/other\.example\)\. Scan again/);
+  assert.equal(context.browserApi.executeScript.calls.length, 0);
+  assert.deepEqual(context.browserApi.removeTab.calls, []);
+});
+
+test("an MHTML Downloads fallback export skips a tab that was closed or left the web", async () => {
+  const context = createFakeContext({
+    mode: constants.MHTML_MODE,
+    downloadsFallback: true,
+    browserApi: {
+      getTab: async (/** @type {number} */ tabId) => (tabId === 1 ? { id: 1, url: "chrome://settings/" } : Promise.reject(new Error("No tab with id: 2")))
+    }
+  });
+  const plan = makePlan(context, { groups: { Research: ["One", "Two"] } });
+  const result = makeResult(plan);
+
+  await context.writer.exportWithDownloadsFallback(plan, result, { includeCsvReport: false });
+
+  assert.equal(result.failure, 2);
+  assert.equal(context.browserApi.saveAsMHTML.calls.length, 0);
+  assert.equal(context.browserApi.download.calls.length, 0);
+});
+
+test("a tab that moves to another site while it is being saved is kept open", async () => {
+  let checks = 0;
+  const context = createFakeContext({
+    mode: constants.HTML_PAGE_MODE,
+    closeTabsAfterExport: true,
+    browserApi: {
+      getTab: async (/** @type {number} */ tabId) => {
+        checks += 1;
+        return { id: tabId, url: checks === 1 ? "https://site.example/One" : "https://other.example/" };
+      }
+    }
+  });
+  const plan = makePlan(context, { groups: { Research: ["One"] } });
+  const result = makeResult(plan);
+
+  await context.writer.exportWithFileSystemAccess(plan, result, { includeCsvReport: false });
+
+  assert.equal(result.success, 1);
+  assert.deepEqual(context.browserApi.removeTab.calls, []);
+  assert.ok(context.logs.some((/** @type {any} */ log) => log.level === "warning" && /Kept tab 1 open: The tab no longer shows/.test(log.message)));
+});

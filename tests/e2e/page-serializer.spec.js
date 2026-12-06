@@ -420,6 +420,46 @@ test("C: typed form values are saved, but never passwords or payment fields", as
   expect(state.html).not.toContain("123456");
 });
 
+test("C: passwords mirrored into value attributes or shown as text are never saved", async () => {
+  const pageHtml = `<!doctype html><html><body><form>
+    <input id="mirrored" type="password" value="attr-secret-1">
+    <input id="shown" type="text" autocomplete="current-password">
+    <input id="fresh" type="text" autocomplete="section-signup new-password" value="attr-secret-2">
+    <div id="host"></div>
+  </form>
+  <script>
+    const root = document.getElementById("host").attachShadow({ mode: "open" });
+    root.innerHTML = '<input id="shadow-secret" type="password">';
+    // Built at run time so the secret is not in this script's own source.
+    root.firstChild.setAttribute("value", ["attr", "secret", "3"].join("-"));
+  </script></body></html>`;
+
+  const state = await withSerializerPage({ "/page.html": pageHtml }, "/page.html", async (page) => {
+    await page.fill("#shown", "typed-secret-4");
+    const capturedPage = await serializeInPage(page);
+    return capturedPage.html;
+  });
+
+  expect(state).toContain("shadowrootmode");
+  for (const secret of ["attr-secret-1", "attr-secret-2", "attr-secret-3", "typed-secret-4"]) {
+    expect(state).not.toContain(secret);
+  }
+});
+
+test("CSS: inline url() rewriting stays fast on hostile whitespace", async () => {
+  const pageHtml = `<!doctype html><html><head><style>a{background:url(${" ".repeat(20000)}}</style></head>
+    <body><div id="x" style="background:url( 'img/ok.png' )"></div></body></html>`;
+
+  const started = Date.now();
+  const html = await withSerializerPage({ "/page.html": pageHtml }, "/page.html", async (page) => {
+    const capturedPage = await serializeInPage(page);
+    return capturedPage.html;
+  });
+
+  expect(Date.now() - started).toBeLessThan(10000);
+  expect(html).toMatch(/style="background:url\(&quot;http:\/\/127\.0\.0\.1:\d+\/img\/ok\.png&quot;\)"/);
+});
+
 test("D: a full HTML 4.01 Transitional doctype is kept", async () => {
   const doctype = "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\">";
   const pageHtml = `${doctype}<html><head><title>Old</title></head><body><p>old page</p></body></html>`;

@@ -753,41 +753,114 @@
     return octets.every((octet) => octet <= 255) ? octets : null;
   }
 
-  /** @param {number[]} octets */
-  function isPrivateIpv4([a, b]) {
+  /**
+   * Private, local and special-purpose IPv4 ranges that a public page has
+   * no reason to reach: this network (0/8), private (10/8, 172.16/12,
+   * 192.168/16), shared CGNAT (100.64/10), loopback (127/8), link local
+   * (169.254/16), IETF protocol assignments (192.0.0/24), benchmarking
+   * (198.18/15), and multicast, reserved and broadcast (224/3).
+   *
+   * @param {number[]} octets
+   */
+  function isPrivateIpv4([a, b, c]) {
     return a === 0 ||
       a === 10 ||
       a === 127 ||
+      a >= 224 ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
+      (a === 192 && b === 0 && c === 0) ||
+      (a === 198 && (b === 18 || b === 19)) ||
       (a === 100 && b >= 64 && b <= 127);
   }
 
-  /** @param {string} host IPv6 without brackets */
+  /**
+   * Expand an IPv6 address (as URL.hostname gives it, without brackets) to
+   * its eight 16-bit groups, or return null when it is not one.
+   *
+   * @param {string} host
+   * @returns {number[] | null}
+   */
+  function parseIpv6(host) {
+    let text = host;
+    /** @type {number[]} */
+    let tail = [];
+    // A trailing dotted IPv4 part (URL normally rewrites it to hex).
+    const dotted = /^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+    if (dotted) {
+      const ipv4 = parseIpv4(dotted[2]);
+      if (!ipv4) {
+        return null;
+      }
+      text = `${dotted[1]}0:0`;
+      tail = [(ipv4[0] << 8) | ipv4[1], (ipv4[2] << 8) | ipv4[3]];
+    }
+
+    const halves = text.split("::");
+    if (halves.length > 2) {
+      return null;
+    }
+    const toGroups = (/** @type {string} */ part) => (part ? part.split(":") : []);
+    const head = toGroups(halves[0]);
+    const rest = halves.length === 2 ? toGroups(halves[1]) : [];
+    const missing = 8 - head.length - rest.length;
+    if ((halves.length === 2 && missing < 1) || (halves.length === 1 && missing !== 0)) {
+      return null;
+    }
+
+    const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...rest];
+    if (!groups.every((group) => /^[0-9a-f]{1,4}$/.test(group))) {
+      return null;
+    }
+    const values = groups.map((group) => parseInt(group, 16));
+    if (tail.length) {
+      values.splice(6, 2, ...tail);
+    }
+    return values;
+  }
+
+  /** @param {number} high @param {number} low */
+  function ipv4FromGroups(high, low) {
+    return [high >> 8, high & 255, low >> 8, low & 255];
+  }
+
+  /**
+   * Loopback, unspecified, unique local (fc00::/7), link local (fe80::/10),
+   * the old site local (fec0::/10) and multicast (ff00::/8), plus the forms
+   * that carry an IPv4 address, judged by that address: IPv4-mapped
+   * (::ffff:0:0/96), IPv4-compatible (::/96), NAT64 (64:ff9b::/96) and 6to4
+   * (2002::/16).
+   *
+   * @param {string} host IPv6 without brackets
+   */
   function isPrivateIpv6(host) {
-    if (host === "::1" || host === "::") {
+    const groups = parseIpv6(host);
+    if (!groups) {
+      // Not something URL would produce; refuse rather than guess.
       return true;
     }
 
-    const mapped = /^::ffff:(.+)$/.exec(host);
-    if (mapped) {
-      const tail = mapped[1];
-      const dotted = parseIpv4(tail);
-      if (dotted) {
-        return isPrivateIpv4(dotted);
-      }
-      const hextets = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
-      if (hextets) {
-        const high = parseInt(hextets[1], 16);
-        const low = parseInt(hextets[2], 16);
-        return isPrivateIpv4([high >> 8, high & 255, low >> 8, low & 255]);
-      }
+    const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+    const firstFiveZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0;
+    if (firstFiveZero && g5 === 0) {
+      // ::, ::1, and IPv4-compatible ::a.b.c.d
+      return (g6 === 0 && g7 <= 1) || isPrivateIpv4(ipv4FromGroups(g6, g7));
+    }
+    if (firstFiveZero && g5 === 0xffff) {
+      return isPrivateIpv4(ipv4FromGroups(g6, g7));
+    }
+    if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+      return isPrivateIpv4(ipv4FromGroups(g6, g7));
+    }
+    if (g0 === 0x2002) {
+      return isPrivateIpv4(ipv4FromGroups(g1, g2));
     }
 
-    const firstHextet = parseInt(host.split(":")[0] || "0", 16);
-    // fc00::/7 (unique local) and fe80::/10 (link local).
-    return (firstHextet & 0xfe00) === 0xfc00 || (firstHextet & 0xffc0) === 0xfe80;
+    return (g0 & 0xfe00) === 0xfc00 ||
+      (g0 & 0xffc0) === 0xfe80 ||
+      (g0 & 0xffc0) === 0xfec0 ||
+      (g0 & 0xff00) === 0xff00;
   }
 
   /**

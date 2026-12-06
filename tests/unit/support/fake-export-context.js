@@ -182,6 +182,8 @@ export function createFakeContext(overrides = {}) {
         }
       });
     }),
+    // Every tab still shows the site makeTabs gave it, unless a test says otherwise.
+    getTab: recorder(async (/** @type {number} */ tabId) => ({ id: tabId, url: "https://site.example/" })),
     removeTab: recorder(async () => undefined),
     executeScript: recorder(async (/** @type {any} */ options) => {
       const tabId = options && options.target ? options.target.tabId : undefined;

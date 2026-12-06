@@ -27,6 +27,7 @@ interface TabPackBrowserApi {
   createTab(options: chrome.tabs.CreateProperties): Promise<chrome.tabs.Tab>;
   queryTabs(queryInfo: chrome.tabs.QueryInfo): Promise<chrome.tabs.Tab[]>;
   getTabGroup(groupId: number): Promise<chrome.tabGroups.TabGroup>;
+  getTab(tabId: number): Promise<chrome.tabs.Tab>;
   removeTab(tabId: number): Promise<void>;
   download(options: chrome.downloads.DownloadOptions): Promise<number>;
   waitForDownloadComplete(downloadId: number, options?: { timeoutMs?: number; signal?: AbortSignal | null }): Promise<void>;

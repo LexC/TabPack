@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- Password fields are no longer saved when a site copies the typed password into the field's HTML, or when "show password" turned the field into a text field.
+- A page title or URL can no longer end the TabPack note in a saved HTML file early and add markup after it.
+- A hostile stylesheet can no longer freeze the export page: CSS `url(...)` references are now found in linear time.
+- Assets that send no file size, or a wrong one, now stop downloading once they pass the 50 MB per-asset limit, instead of being read into memory first.
+- A tab that has moved to another site since the scan fails with a message to scan again. It is not saved under the old site's name and is not closed. A tab that moves to another site while it is being saved stays open.
+- More local-network addresses are recognized and blocked for pages on public sites: IPv6 addresses that embed an IPv4 address (IPv4-compatible, NAT64, 6to4), the old IPv6 site-local range, and special-purpose IPv4 ranges (benchmarking, IETF protocol, multicast, reserved).
+- CI runs with a read-only token, and the CLA workflow's third-party action is pinned to a commit.
+
 ## 1.2.0
 
 ### Fixed

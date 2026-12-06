@@ -18,7 +18,7 @@
   function createExportWriter(context) {
     const { state, elements, ExportHelpers } = context;
     const { ROOT_FOLDER_NAME, CSV_MODE, MHTML_MODE, CSV_FILE_NAME } = context.constants;
-    const { download, waitForDownloadComplete, permissionsContains, permissionsRequest, removeTab } = context.browserApi;
+    const { download, waitForDownloadComplete, permissionsContains, permissionsRequest, getTab, removeTab } = context.browserApi;
     const getErrorMessage = context.getErrorMessage;
     const throwIfExportStopped = context.throwIfExportStopped;
     const isExportStopError = context.isExportStopError;
@@ -224,7 +224,7 @@
     async function exportSingleFileWithFileSystem(groupDirectoryHandle, group, file, plan, result) {
       const mode = plan.mode;
       try {
-        throwIfExportStopped();
+        await assertTabStillOnPlannedSite(file);
         const blob = await createSingleFileBlob(mode, group, file);
         throwIfExportStopped();
         const finalFileName = await resolveFileName(groupDirectoryHandle, file.fileName);
@@ -307,7 +307,7 @@
       const usesAssetFolder = isHtmlAssetMode(mode);
 
       try {
-        throwIfExportStopped();
+        await assertTabStillOnPlannedSite(file);
         if (!usesAssetFolder) {
           const finalFileName = await resolveFileName(groupDirectoryHandle, file.fileName);
           logMessage(`Capturing ${modeLabel} for ${group.sanitizedFolderName}/${finalFileName}.`, "progress");
@@ -655,7 +655,7 @@
 
     async function exportSingleFileWithDownloadsFallback(group, file, mode, result) {
       try {
-        throwIfExportStopped();
+        await assertTabStillOnPlannedSite(file);
         const blob = await createSingleFileBlob(mode, group, file);
         throwIfExportStopped();
         const filename = `${ROOT_FOLDER_NAME}/${group.sanitizedFolderName}/${file.fileName}`;
@@ -730,7 +730,7 @@
       const confirm = shouldConfirmDownloads();
 
       try {
-        throwIfExportStopped();
+        await assertTabStillOnPlannedSite(file);
         logMessage(`Capturing ${modeLabel} for fallback ${group.sanitizedFolderName}/${file.fileName}.`, "progress");
         const referenceAssetFolderName = usesAssetFolder
           ? file.assetFolderName
@@ -987,10 +987,69 @@
       }
 
       try {
+        // The tab may have moved to another site while it was being saved;
+        // what it shows now was not saved, so it stays open.
+        await assertTabStillOnPlannedSite(file);
+      } catch (error) {
+        if (isExportStopError(error)) {
+          throw error;
+        }
+        logMessage(`Kept tab ${file.tabId} open: ${getErrorMessage(error)}`, "warning");
+        return;
+      }
+
+      try {
         await removeTab(file.tabId);
         logMessage(`Closed source tab for ${group.sanitizedFolderName}/${file.fileName}.`, "progress");
       } catch (error) {
         logMessage(`Could not close source tab ${file.tabId}: ${getErrorMessage(error)}`, "warning");
+      }
+    }
+
+    /**
+     * The origin a tab shows now, or "" when the tab is gone or its URL is
+     * not an HTTP/HTTPS URL.
+     *
+     * @param {number} tabId
+     */
+    async function getCurrentTabOrigin(tabId) {
+      let tab;
+      try {
+        tab = await getTab(tabId);
+      } catch (_error) {
+        return "";
+      }
+      const url = tab && tab.url;
+      if (!ExportHelpers.isSupportedTabUrl(url)) {
+        return "";
+      }
+      return new URL(url).origin;
+    }
+
+    /** @param {string} url */
+    function getOrigin(url) {
+      try {
+        return new URL(url).origin;
+      } catch (_error) {
+        return "";
+      }
+    }
+
+    /**
+     * Export captures whatever a tab shows *now*, by tab ID, and may then
+     * close it, but the plan (preview, file names, CSV) was made at scan time.
+     * A tab that has since moved to another site (navigated by the user or
+     * by the page itself) is failed instead of saved under the old site's
+     * name and URL. Moves within the same site are allowed.
+     *
+     * @param {TabPackExportFile} file
+     */
+    async function assertTabStillOnPlannedSite(file) {
+      throwIfExportStopped();
+      const plannedOrigin = getOrigin(file.url);
+      const currentOrigin = await getCurrentTabOrigin(file.tabId);
+      if (!plannedOrigin || currentOrigin !== plannedOrigin) {
+        throw new Error(`The tab no longer shows ${plannedOrigin || file.url}${currentOrigin ? ` (it now shows ${currentOrigin})` : ""}. Scan again to export it.`);
       }
     }
 

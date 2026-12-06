@@ -435,6 +435,33 @@ test("isPrivateNetworkHost agrees with how URL normalizes hostnames", () => {
   assert.equal(helpers.isPrivateNetworkHost(new URL("http://2130706433/").hostname), true);
 });
 
+test("isPrivateNetworkHost sees through IPv6 forms that carry an IPv4 address, and special-purpose ranges", () => {
+  const cases = [
+    ["http://[::127.0.0.1]/", true],
+    ["http://[::10.0.0.1]/", true],
+    ["http://[64:ff9b::192.168.1.1]/", true],
+    ["http://[2002:7f00:1::1]/", true],
+    ["http://[2002:c0a8:101::1]/", true],
+    ["http://[0:0:0:0:0:ffff:7f00:1]/", true],
+    ["http://[fec0::1]/", true],
+    ["http://[ff02::1]/", true],
+    ["http://198.18.0.1/", true],
+    ["http://192.0.0.8/", true],
+    ["http://224.0.0.1/", true],
+    ["http://255.255.255.255/", true],
+    ["http://[::8.8.8.8]/", false],
+    ["http://[64:ff9b::8.8.8.8]/", false],
+    ["http://[2002:808:808::1]/", false],
+    ["http://[2606:4700::1111]/", false],
+    ["http://198.20.0.1/", false],
+    ["http://192.0.2.1/", false]
+  ];
+
+  for (const [url, expected] of cases) {
+    assert.equal(helpers.isPrivateNetworkHost(new URL(String(url)).hostname), expected, String(url));
+  }
+});
+
 test("getAssetFetchPolicy sends cookies only to the page's origin and blocks private assets from public pages", () => {
   const page = "https://www.example.com/article";
   assert.deepEqual(helpers.getAssetFetchPolicy("https://www.example.com/logo.png", page), { allowed: true, credentials: "include" });

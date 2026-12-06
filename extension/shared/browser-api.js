@@ -56,6 +56,21 @@
   }
 
   /** @param {number} tabId */
+  function getTab(tabId) {
+    return new Promise((resolve, reject) => {
+      chrome.tabs.get(tabId, (tab) => {
+        const errorMessage = getRuntimeErrorMessage();
+        if (errorMessage) {
+          reject(new Error(errorMessage));
+          return;
+        }
+
+        resolve(tab);
+      });
+    });
+  }
+
+  /** @param {number} tabId */
   function removeTab(tabId) {
     return new Promise((resolve, reject) => {
       chrome.tabs.remove(tabId, () => {
@@ -294,6 +309,7 @@
     createTab,
     queryTabs,
     getTabGroup,
+    getTab,
     removeTab,
     download,
     waitForDownloadComplete,

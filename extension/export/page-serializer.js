@@ -303,7 +303,11 @@ function serializeCompleteHtmlInPage(options) {
       return cssText;
     }
 
-    return cssText.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (match, _quote, rawUrl) => {
+    // Same pattern as createCssUrlPattern in html-capture.js: group 2 is a
+    // quoted URL, group 3 an unquoted one, and no two parts of the pattern
+    // overlap, so hostile CSS can't make it backtrack for minutes.
+    return cssText.replace(/url\(\s*(?:(['"])([^'"()]+)\1|([^'"()\s]+))\s*\)/g, (match, _quote, quotedUrl, bareUrl) => {
+      const rawUrl = quotedUrl || bareUrl;
       if (!shouldLocalizeAssets || !shouldRewriteEmbeddedCssAsAssets) {
         const absoluteUrl = makeAbsoluteResourceUrl(rawUrl);
         return absoluteUrl ? `url("${absoluteUrl}")` : match;
@@ -449,7 +453,9 @@ function serializeCompleteHtmlInPage(options) {
   }
 
   /**
-   * Passwords, payment fields and one-time codes are never saved.
+   * Passwords, payment fields and one-time codes are never saved. A password
+   * field whose "show password" toggle made it type="text" is still caught by
+   * its current-password / new-password autocomplete token.
    *
    * @param {Element} element
    */
@@ -458,7 +464,24 @@ function serializeCompleteHtmlInPage(options) {
     const autocomplete = (element.getAttribute("autocomplete") || "").trim().toLowerCase();
     const tokens = autocomplete.split(/\s+/);
     return type === "password" ||
-      tokens.some((token) => token.startsWith("cc-") || token === "one-time-code");
+      tokens.some((token) => token.startsWith("cc-") ||
+        token === "one-time-code" ||
+        token === "current-password" ||
+        token === "new-password");
+  }
+
+  /**
+   * Some frameworks mirror a typed value into the `value` attribute, and the
+   * clone copies attributes, so the property-only rule in copyFormState is
+   * not enough: drop the attribute from every sensitive field in the clone,
+   * including saved shadow DOM.
+   */
+  function scrubSensitiveFieldValues() {
+    for (const input of queryAll("input")) {
+      if (isSensitiveField(input)) {
+        input.removeAttribute("value");
+      }
+    }
   }
 
   const NON_TEXT_INPUT_TYPES = new Set([
@@ -641,6 +664,8 @@ function serializeCompleteHtmlInPage(options) {
   runFidelityStep(() => copyShadowRoots(document.documentElement, clone));
   runFidelityStep(copyCanvasContent);
   runFidelityStep(copyAdoptedStyleSheets);
+  // Not a fidelity step: privacy. After F, so saved shadow DOM is covered.
+  scrubSensitiveFieldValues();
 
   queryAll("base").forEach((element) => element.remove());
 

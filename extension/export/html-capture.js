@@ -411,6 +411,61 @@
     }
 
     /**
+     * Read a response body, stopping (and cancelling the stream) as soon as
+     * it grows past `maxBytes`. A server that sends no Content-Length, or a
+     * false one, could otherwise stream without end into the export page's
+     * memory before any size check ran.
+     *
+     * @param {Response} response
+     * @param {number} maxBytes
+     * @returns {Promise<Uint8Array<ArrayBuffer>>}
+     */
+    async function readResponseBodyWithLimit(response, maxBytes) {
+      const tooLarge = () => createSkipError(`Skipped: asset is larger than ${formatMegabytes(maxBytes)}`);
+      if (!response.body || typeof response.body.getReader !== "function") {
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.byteLength > maxBytes) {
+          throw tooLarge();
+        }
+        return bytes;
+      }
+
+      const reader = response.body.getReader();
+      /** @type {Uint8Array[]} */
+      const chunks = [];
+      let total = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            break;
+          }
+          total += value.byteLength;
+          if (total > maxBytes) {
+            try {
+              await reader.cancel();
+            } catch (_error) {
+              // The body is discarded either way.
+            }
+            throw tooLarge();
+          }
+          chunks.push(value);
+          throwIfExportStopped();
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return bytes;
+    }
+
+    /**
      * Reserve every file name the serializer wrote into the HTML before any
      * fetch starts, so an asset found later inside a stylesheet can never take
      * one of them. The serializer's names are already clean and unique among
@@ -538,11 +593,14 @@
       }
 
       const contentType = response.headers.get("content-type") || "";
+      // Content-Length is optional (and can be wrong), so the body is read
+      // with the per-asset limit enforced while it streams in.
+      const body = await readResponseBodyWithLimit(response, assetLimits.maxAssetBytes);
+      throwIfExportStopped();
       let blob;
 
       if (kind === "style" || looksLikeCssAsset(absoluteUrl, contentType)) {
-        const cssText = await response.text();
-        throwIfExportStopped();
+        const cssText = new TextDecoder("utf-8").decode(body);
         let rewrittenCss;
         if (context.assetMode !== HTML_ASSET_ALL) {
           rewrittenCss = absolutizeCssAssetUrls(cssText, absoluteUrl);
@@ -561,8 +619,7 @@
           type: contentType || "text/css;charset=utf-8"
         });
       } else {
-        blob = await response.blob();
-        throwIfExportStopped();
+        blob = new Blob([body], contentType ? { type: contentType } : {});
       }
 
       if (blob.size > assetLimits.maxAssetBytes) {
@@ -634,6 +691,20 @@
       }
     }
 
+    /**
+     * A fresh (stateful, global) matcher for CSS `url(...)`: group 1 is the
+     * quote, group 2 a quoted URL, group 3 an unquoted one. Stylesheets come
+     * from websites, so no two parts of the pattern may match the same
+     * characters: the older `url\(\s*(['"]?)([^'")]+)\1\s*\)` backtracked
+     * cubically on a long run of spaces and froze the export page. Leaving
+     * out `(` also stops one attempt from scanning past the next `url(`.
+     * Unquoted CSS URLs can't contain whitespace, quotes or parentheses
+     * anyway.
+     */
+    function createCssUrlPattern() {
+      return /url\(\s*(?:(['"])([^'"()]+)\1|([^'"()\s]+))\s*\)/g;
+    }
+
     /** Localize both CSS `url(...)` and quoted `@import` references. */
     async function rewriteCssAssetUrls(cssText, cssUrl, context, ancestry) {
       const withUrls = await rewriteCssUrlFunctions(cssText, cssUrl, context, ancestry);
@@ -645,8 +716,8 @@
      * instead of growing the asset folder recursively.
      */
     function absolutizeCssAssetUrls(cssText, cssUrl) {
-      const withUrls = cssText.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (match, _quote, rawUrl) => {
-        const absoluteUrl = resolveNestedAssetUrl(rawUrl, cssUrl);
+      const withUrls = cssText.replace(createCssUrlPattern(), (match, _quote, quotedUrl, bareUrl) => {
+        const absoluteUrl = resolveNestedAssetUrl(quotedUrl || bareUrl, cssUrl);
         return absoluteUrl ? `url("${escapeCssString(absoluteUrl)}")` : match;
       });
 
@@ -663,7 +734,7 @@
      * awaited together at the end.
      */
     async function rewriteCssUrlFunctions(cssText, cssUrl, context, ancestry) {
-      const urlRegex = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
+      const urlRegex = createCssUrlPattern();
       /** @type {Array<string | Promise<string>>} */
       const parts = [];
       let lastIndex = 0;
@@ -671,7 +742,7 @@
 
       while (match) {
         throwIfExportStopped();
-        const rawUrl = match[2].trim();
+        const rawUrl = (match[2] || match[3]).trim();
         const isImport = /@import\s*$/i.test(cssText.slice(Math.max(0, match.index - 32), match.index));
         const kind = isImport ? "style" : "asset";
         const replacement = markHandled(makeCssLocalUrl(match[0], rawUrl, cssUrl, kind, context, ancestry));
@@ -784,9 +855,27 @@
         `Order: ${file.order}`,
         `Exported: ${new Date().toISOString()}`,
         `Asset failures: ${assetFailureCount}`
-      ].map((line) => line.replace(/--/g, "- -")).join("\n");
+      ].map(escapeHtmlCommentText).join("\n");
 
-      return html.replace(/(<html\b[^>]*>)/i, `$1\n<!--\n${metadata}\n-->`);
+      // A replacer function, so `$&`, `$'` and the like in a title or URL are
+      // kept as text instead of being expanded by String.replace.
+      return html.replace(/(<html\b[^>]*>)/i, (/** @type {string} */ openingTag) => `${openingTag}\n<!--\n${metadata}\n-->`);
+    }
+
+    /**
+     * Make text safe inside an HTML comment. Titles and URLs come from
+     * websites, and `--` (which also covers `-->` and `--!>`) would end the
+     * comment early and turn the rest into markup. One `replace` pass is not
+     * enough: `---` becomes `- --`.
+     *
+     * @param {string} text
+     */
+    function escapeHtmlCommentText(text) {
+      let result = String(text);
+      while (result.includes("--")) {
+        result = result.replace(/--/g, "- -");
+      }
+      return result;
     }
 
     /** Report asset fetch/write warnings while keeping the main page export usable. */
