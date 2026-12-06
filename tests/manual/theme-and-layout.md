@@ -2,6 +2,7 @@
 
 ## Theme Switch
 
+- [ ] Confirm the theme switch sits at the far left of the page footer, before Source code, and not in the header.
 - [ ] Open the export page with the operating system set to light. Confirm the page is light and the monitor (System) button is pressed.
 - [ ] Switch the operating system to dark. Confirm the page turns dark without a reload.
 - [ ] Click the moon (Dark) button. Switch the operating system back to light and confirm the page stays dark.

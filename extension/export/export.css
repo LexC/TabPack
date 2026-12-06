@@ -103,13 +103,6 @@ h1 .brand-stripe {
   gap: 10px;
 }
 
-.header-divider {
-  align-self: stretch;
-  background: var(--line);
-  inline-size: 1px;
-  margin-inline: 2px;
-}
-
 /* Main layout */
 main {
   margin: 0 auto;
@@ -786,6 +779,29 @@ label.check.locked {
 
 .page-footer svg {
   flex: 0 0 auto;
+}
+
+/* Footer left side: the theme switch, then the source link. */
+.footer-start {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+/* Theme switch: a compact control in the footer, away from the main actions. */
+.page-footer .theme-switch {
+  gap: 2px;
+  padding: 2px;
+}
+
+.page-footer .theme-switch button {
+  padding: 3px 6px;
+}
+
+.page-footer .theme-switch svg {
+  block-size: 14px;
+  inline-size: 14px;
 }
 
 .lex-mark {

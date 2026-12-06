@@ -27,8 +27,8 @@ Issues and discussion comments don't need a signed CLA. Pull requests do.
 
 - For anything larger than a small fix, open an issue first so we can agree on
   the approach.
-- Follow the [Developer Guide](docs/dev/development.md) and the
-  [Documentation Guide](docs/dev/documentation.md).
+- Follow the [Developer Guide](../docs/dev/development.md) and the
+  [Documentation Guide](../docs/dev/documentation.md).
 - Run the full check and make sure it passes:
 
   ```text
@@ -37,12 +37,12 @@ Issues and discussion comments don't need a signed CLA. Pull requests do.
   ```
 
 - Update the docs and manual checklists that your change affects, as described
-  in the [Testing Guide](docs/dev/testing.md).
+  in the [Testing Guide](../docs/dev/testing.md).
 - Don't add analytics, telemetry, remote code or network calls beyond what the
-  [Privacy Policy](PRIVACY.md) describes.
+  [Privacy Policy](../PRIVACY.md) describes.
 - Only submit code, images or other material you have the right to contribute.
   Name the source and license of anything you didn't write yourself.
 
 ## License
 
-TabPack is released under the [MIT License](LICENSE). Copyright (c) 2026 Lex.
+TabPack is released under the [MIT License](../LICENSE). Copyright (c) 2026 Lex.

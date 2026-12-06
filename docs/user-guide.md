@@ -41,7 +41,7 @@ In the progress log, each page starts below a dashed divider, and a green
 
 ## Theme
 
-The three buttons at the top right of the export page (sun, moon and monitor)
+The three buttons in the footer of the export page (sun, moon and monitor)
 choose a **Light**, **Dark** or **System** theme. **System**, the default,
 follows your operating system and switches when it does. The popup uses the
 same choice. The choice is saved in the extension's local browser storage.

@@ -116,9 +116,9 @@ Issues, fixes, documentation improvements, and careful feature ideas are
 welcome. Please keep changes aligned with TabPack's core promise: local-first
 tab-group export with clear user control over what gets written and where.
 
-Read the [Contributing Guide](CONTRIBUTING.md) before opening a pull request.
+Read the [Contributing Guide](.github/CONTRIBUTING.md) before opening a pull request.
 Pull requests need a one-time signature of the
-[Contributor License Agreement](CLA.md).
+[Contributor License Agreement](.github/CLA.md).
 
 ## License
 
