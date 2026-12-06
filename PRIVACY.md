@@ -15,7 +15,7 @@ TabPack reads tab metadata when you open the popup or scan grouped tabs. It read
 The extension can read:
 
 - URLs and titles of tabs in the current browser window.
-- Microsoft Edge or Chromium tab group metadata.
+- Chromium tab group metadata.
 - Page HTML and referenced page assets for supported export modes.
 - The text currently typed into visible form fields on pages exported in an HTML mode, so the saved page shows what you saw. Password fields, payment card fields and one-time codes are never saved.
 - Export preferences stored locally by the browser, such as mode and conflict behavior, and the chosen light, dark or system theme.

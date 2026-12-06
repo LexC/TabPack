@@ -1,4 +1,12 @@
 <p align="center">
+  <a href="https://chromewebstore.google.com/detail/tabpack/ggmonodgelioeccmkbcpniaojnciifno"><img src="https://img.shields.io/chrome-web-store/v/ggmonodgelioeccmkbcpniaojnciifno?label=Chrome%20Web%20Store&logo=googlechrome&logoColor=white&labelColor=001722&color=007a80" alt="Chrome Web Store version"></a>
+  <a href="https://github.com/LexC/TabPack/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/LexC/TabPack/ci.yml?branch=main&label=CI&logo=githubactions&logoColor=white&labelColor=001722" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/Manifest-V3-007a80?labelColor=001722" alt="Manifest V3">
+  <img src="https://img.shields.io/badge/Chromium-98%2B-007a80?labelColor=001722" alt="Chromium 98 or later">
+  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/telemetry-none-007a80?labelColor=001722" alt="No telemetry"></a>
+</p>
+
+<p align="center">
   <img src="docs/store/promo-images/promo-1400x560.png" alt="TabPack: save browser tab groups as local HTML, MHTML, and CSV files." width="100%">
 </p>
 
@@ -15,7 +23,11 @@ It exports grouped tabs from the current window as local HTML snapshots, HTML
 asset folders, MHTML archives, or selected-page CSV indexes. No account, no
 backend, no analytics, no telemetry.
 
-[User Guide](docs/user-guide.md) · [Privacy Policy](PRIVACY.md) · [Developer Docs](docs/dev/) · [Store Assets](docs/store/screenshots/README.md) · [Changelog](CHANGELOG.md)
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/tabpack/ggmonodgelioeccmkbcpniaojnciifno"><img src="https://img.shields.io/badge/Install%20from-Chrome%20Web%20Store-007a80?style=for-the-badge&logo=googlechrome&logoColor=white&labelColor=001722" alt="Install from the Chrome Web Store"></a>
+</p>
+
+[User Guide](docs/user-guide.md) · [Privacy Policy](PRIVACY.md) · [Developer Docs](docs/dev/) · [Changelog](CHANGELOG.md)
 
 ## Highlights
 
@@ -27,8 +39,6 @@ backend, no analytics, no telemetry.
   deterministic group folders.
 - Runtime-scoped access: broad HTTP/HTTPS access is optional and requested only
   for HTML export modes.
-- Store-ready packaging: validation, Playwright smoke tests, generated assets,
-  and release ZIP builds are wired into one check.
 
 ## Screenshots
 
@@ -40,18 +50,29 @@ backend, no analytics, no telemetry.
 | --- |
 | ![TabPack CSV report preview](docs/store/screenshots/csv-report-preview.png) |
 
-## Install Unpacked
+## Install
 
-TabPack is a Manifest V3 extension for Chromium-based browsers such as
-Microsoft Edge and Google Chrome, version 98 or later.
+TabPack is a Manifest V3 extension for Chromium-based browsers (Chrome, Edge,
+Brave, Vivaldi and others), version 98 or later.
 
-```text
-edge://extensions
-chrome://extensions
-```
+### Chrome Web Store
 
-Enable Developer mode, choose **Load unpacked**, and select the `extension/`
-folder from this repository.
+Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tabpack/ggmonodgelioeccmkbcpniaojnciifno). Most Chromium-based
+browsers can install from there; some, like Edge, first ask you to allow
+extensions from other stores.
+
+### From a ZIP
+
+1. Download `tabpack-<version>.zip` from the
+   [latest release](https://github.com/LexC/TabPack/releases/latest) and unzip it into a folder you keep.
+2. Open your browser's extensions page, such as `chrome://extensions`.
+3. Enable **Developer mode**, choose **Load unpacked**, and select the unzipped
+   folder.
+
+ZIP installs don't update automatically; use the store version to get updates.
+
+To run it from source, do the same with the `extension/` folder of this
+repository.
 
 For the full walkthrough, export modes, folder behavior, permissions, and
 troubleshooting, read the [User Guide](docs/user-guide.md).
@@ -86,7 +107,7 @@ report is enabled.
 | Runtime architecture and conventions | [Developer Docs](docs/dev/) |
 | Testing and release checks | [Testing Guide](docs/dev/testing.md) |
 | Manual QA | [Manual Checklists](tests/manual/) |
-| Store listing drafts and images | [Store Docs](docs/store/) |
+| Store listing and images | [Store Docs](docs/store/) |
 
 ## Development
 
@@ -107,8 +128,11 @@ npm run capture:store-assets
 npm run build
 ```
 
-`npm run build` writes Edge and Chrome ZIP packages under `dist/`; generated
-ZIPs are ignored by git.
+`npm run build` writes ZIP packages under `dist/`; generated ZIPs are ignored
+by git.
+
+Validation, Playwright smoke tests, store asset generation, and release ZIP
+builds all run as part of `npm run check`.
 
 ## Contributing
 

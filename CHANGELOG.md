@@ -2,6 +2,8 @@
 
 ## 1.2.0
 
+First release published on the [Chrome Web Store](https://chromewebstore.google.com/detail/tabpack/ggmonodgelioeccmkbcpniaojnciifno).
+
 ### Added
 
 - **Retry failed tabs** appears after a run with failures and shows how many failed. It retries only those pages, without rescanning, and writes each one to the exact path the failed run planned for it, with that run's mode and folder settings.

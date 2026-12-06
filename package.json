@@ -15,9 +15,7 @@
     "test:release": "node scripts/release-regression.mjs",
     "validate": "node scripts/validate-extension.mjs",
     "capture:store-assets": "node scripts/capture-store-assets.mjs",
-    "build:edge": "node scripts/build-zip.mjs edge",
-    "build:chrome": "node scripts/build-zip.mjs chrome",
-    "build": "node scripts/build-zip.mjs all"
+    "build": "node scripts/build-zip.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.54.0",

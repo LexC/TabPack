@@ -7,3 +7,6 @@ playwright-report/
 blob-report/
 .DS_Store
 Thumbs.db
+
+# Local planning notes
+execution-plan/

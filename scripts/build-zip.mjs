@@ -11,18 +11,6 @@ const extensionDir = path.join(repoRoot, "extension");
 const distDir = path.join(repoRoot, "dist");
 const crcTable = makeCrcTable();
 
-const target = process.argv[2] || "all";
-const targets = target === "all" ? ["edge", "chrome"] : [target];
-const allowedTargets = new Set(["edge", "chrome"]);
-
-for (const name of targets) {
-  if (!allowedTargets.has(name)) {
-    console.error(`Unknown build target: ${name}`);
-    console.error("Use one of: edge, chrome, all.");
-    process.exit(1);
-  }
-}
-
 validateExtension();
 mkdirSync(distDir, { recursive: true });
 
@@ -34,12 +22,11 @@ if (packageEntryErrors.length) {
   process.exit(1);
 }
 
-for (const name of targets) {
-  const outputPath = path.join(distDir, `tabpack-${name}-${manifest.version}.zip`);
-  rmSync(outputPath, { force: true });
-  writeFileSync(outputPath, makeZip(entries));
-  console.log(`Wrote ${path.relative(repoRoot, outputPath)}`);
-}
+// One ZIP serves the Chrome Web Store and manual installs in any Chromium browser.
+const outputPath = path.join(distDir, `tabpack-${manifest.version}.zip`);
+rmSync(outputPath, { force: true });
+writeFileSync(outputPath, makeZip(entries));
+console.log(`Wrote ${path.relative(repoRoot, outputPath)}`);
 
 function collectFiles(directory, baseDirectory = directory) {
   const entries = [];

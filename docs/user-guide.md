@@ -1,18 +1,34 @@
 # TabPack User Guide
 
 TabPack is a Manifest V3 extension for Chromium-based browsers such as
-Microsoft Edge and Google Chrome. It exports the tab groups in your current
+Google Chrome, Microsoft Edge and Brave. It exports the tab groups in your current
 browser window as local files.
 
 ## Install
 
-TabPack needs Microsoft Edge or Google Chrome 98 or later.
+TabPack needs a Chromium-based browser, version 98 or later.
 
-1. Clone or download this repository.
-2. Open `edge://extensions` in Edge or `chrome://extensions` in Chrome.
-3. Enable **Developer mode**.
-4. Click **Load unpacked**.
-5. Select the `extension/` folder inside this project.
+### From the Chrome Web Store
+
+Open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/tabpack/ggmonodgelioeccmkbcpniaojnciifno) and click
+**Add to Chrome**. Most other Chromium-based browsers can install from the
+same page; some, like Edge, first ask you to allow extensions from other stores.
+
+### From a ZIP
+
+1. Download `tabpack-<version>.zip` from the
+   [latest release](https://github.com/LexC/TabPack/releases/latest).
+2. Unzip it into a folder you will keep. The browser loads the extension from
+   that folder, so deleting it removes TabPack.
+3. Open your browser's extensions page, such as `chrome://extensions`.
+4. Enable **Developer mode**.
+5. Click **Load unpacked** and select the unzipped folder.
+
+ZIP installs don't update automatically. To get new versions, use the store
+version, or download the new ZIP and replace the folder's contents.
+
+To run it from source, clone this repository and select its `extension/`
+folder in step 5 instead.
 
 ## Quick Start
 

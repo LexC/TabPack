@@ -53,9 +53,7 @@ const requiredPackageScripts = [
   "test:e2e",
   "validate",
   "capture:store-assets",
-  "build",
-  "build:edge",
-  "build:chrome"
+  "build"
 ];
 
 // Chrome Web Store rules: screenshots are exactly 1280x800 (or 640x400), promo

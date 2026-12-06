@@ -110,8 +110,8 @@ dependency ranges change. `scripts/assets/iconMain.png` is the source artwork
 for generated extension icons. `extension/types/` contains source-only type
 declarations. Both are excluded from release ZIPs.
 
-`npm run build:edge` writes `dist/tabpack-edge-<version>.zip`.
-`npm run build:chrome` writes `dist/tabpack-chrome-<version>.zip`.
+`npm run build` writes `dist/tabpack-<version>.zip`, used both for the Chrome
+Web Store upload and for the GitHub release.
 `npm run capture:store-assets` writes reproducible screenshots and promotional
 images under `docs/store/`.
 
